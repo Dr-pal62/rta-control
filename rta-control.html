@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTA解説パネル 操作画面</title>
+<style>
+  :root{--bg:#0f141c;--card:#18202b;--line:#2a3442;--fg:#e8edf3;--mut:#93a1b3;--acc:#5ad1c4;--red:#ef6b6b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"BIZ UDPGothic","Noto Sans JP","Yu Gothic UI","Meiryo",sans-serif;font-size:15px}
+  header{position:sticky;top:0;z-index:5;background:#0b0f15;border-bottom:1px solid var(--line);padding:10px 16px}
+  .in{max-width:980px;margin:0 auto}
+  .wrap{max-width:980px;margin:0 auto;padding:6px 16px 60px}
+  h1{font-size:16px;margin:0 0 8px}
+  button{font:inherit;color:var(--fg);background:#253040;border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+  button:hover{border-color:var(--acc)}
+  button.primary{background:var(--acc);color:#062421;border-color:var(--acc);font-weight:700}
+  button.danger{color:var(--red)}
+  input,textarea{font:inherit;color:var(--fg);background:#0d1219;border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%}
+  textarea{min-height:120px;resize:vertical;line-height:1.5}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .onair{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .badge{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--red);color:#fff;font-weight:700}
+  .badge.off{background:#3a4555}
+  #curTitle{font-weight:700;flex:1;min-width:120px}
+  #log{font-size:12px;color:var(--mut);min-height:1.2em;margin-top:4px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+  .preset{display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:start;padding:10px;border:1px solid var(--line);border-radius:8px;margin:8px 0;background:#121922}
+  .preset.active{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+  .numcol{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .grip{cursor:grab;color:var(--mut);font-size:16px;line-height:1;user-select:none}
+  .num{font-weight:800;color:var(--acc);background:transparent;border:1px dashed transparent;padding:2px 6px;min-width:30px}
+  .num:hover{border-color:var(--acc)}
+  .preset{cursor:grab}
+  .preset.dragging{opacity:.35}
+  .preset.drop-before{box-shadow:0 -3px 0 var(--acc)}
+  .preset.drop-after{box-shadow:0 3px 0 var(--acc)}
+  .preset.editing{outline:1px dashed #f0c060}
+  .filebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-radius:8px;padding:8px 10px;margin:8px 0 4px;font-size:13px;border:1px solid var(--line)}
+  .filebar.ok{border-color:#2f7d6f;background:#10231f}
+  .filebar.warn{border-color:#b8862e;background:#2a2112}
+  .filebar.off{border-color:var(--line);background:#121922}
+  .filebar button{padding:4px 10px;font-size:13px}
+  #fileState{flex:1;min-width:200px}
+  #fileMini{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+  #fileMini.ok{color:var(--acc);border-color:#2f7d6f}
+  #fileMini.warn{color:#f0c060;border-color:#b8862e}
+  #remoteEdit{display:none;margin-top:6px;padding:6px 10px;border-radius:6px;background:#3a2c0e;border:1px solid #b8862e;color:#ffd789;font-size:13px}
+  .preset.remote-editing{outline:2px solid #f0c060}
+  .remote-tag{display:inline-block;margin-left:8px;font-size:11px;padding:1px 7px;border-radius:99px;background:#f0c060;color:#2a1f05;font-weight:700;vertical-align:middle}
+  #edWarn{display:none;margin:4px 0 8px;padding:6px 10px;border-radius:6px;background:#3a1717;border:1px solid var(--red);color:#ffb0b0;font-size:13px}
+  .insert-mark{border:1px dashed var(--acc);color:var(--acc);border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px;text-align:center}
+  .ptitle{font-weight:700}
+  .ptext{color:var(--mut);font-size:13px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .pvid{font-size:12px;color:var(--acc);margin-top:2px;word-break:break-all}
+  .pbtns{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+  .pbtns button{padding:5px 9px;font-size:13px}
+  .mut{color:var(--mut);font-size:13px}
+  details summary{cursor:pointer;font-weight:700}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  kbd{background:#253040;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="in onair">
+    <span id="badge" class="badge off">非表示</span>
+    <span id="curTitle">—</span>
+    <span id="fileMini">保存: ブラウザ内</span>
+    <button id="prevBtn">◀ 前</button>
+    <button id="hideBtn" class="danger">非表示</button>
+    <button id="nextBtn" class="primary">次 ▶</button>
+  </div>
+  <div id="log" class="in"></div>
+  <div id="remoteEdit" class="in"></div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <details id="setup"><summary>接続設定・場面リストの受け渡し</summary>
+      <label>トピック名（配信者の overlay.html と同じ文字列。他人に推測されないものに）</label>
+      <div class="row"><input id="topic" style="flex:1" placeholder="例 rta_k3x9..."><button id="genBtn">ランダム生成</button><button id="copyTopicBtn">コピー</button></div>
+      <label>あなたの名前（編集中の表示に使われます）</label><input id="myName" placeholder="例：たしゅん" maxlength="20">
+      <label>中継サーバー（通常は変更不要）</label><input id="server">
+      <div class="row" style="margin-top:10px"><button id="testBtn">テスト表示を送る</button></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+      <div class="row"><button id="exportBtn">場面リストを書き出し (.json)</button><button id="importBtn">場面リストを読み込み</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden></div>
+      <p class="mut">同じトピック名を入れた操作画面どうしは、場面リストが自動で同期されます。書き出しはバックアップ用です。</p>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h1 style="margin:0">場面リスト</h1>
+      <span class="mut">ドラッグ／番号クリックで並べ替え　<kbd>1</kbd>〜<kbd>9</kbd> 表示　<kbd>←</kbd><kbd>→</kbd> 前後　<kbd>H</kbd> 非表示</span>
+    </div>
+    <div id="fileBar" class="filebar off">
+      <span id="fileState">保存ファイル未設定：場面リストはこのブラウザの中にだけ保存されています</span>
+      <button id="fileNewBtn" class="primary">新しい保存ファイルを作る</button>
+      <button id="fileOpenBtn">保存ファイルを開く</button>
+      <button id="fileReconnectBtn" class="primary" style="display:none">再接続</button>
+      <button id="fileUnlinkBtn" style="display:none">解除</button>
+    </div>
+    <div id="list"></div>
+    <div id="empty" class="mut" style="padding:8px 0">まだ場面がありません。下のフォームから追加してください。</div>
+  </div>
+
+  <div class="card" id="editor">
+    <h1 id="edHead">場面を追加</h1>
+    <div id="edWarn"></div>
+    <label>タイトル</label><input id="fTitle" placeholder="例：〇〇のショートカット">
+    <label>解説テキスト</label><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
+    <label>参考動画・画像（YouTubeのURL／動画・画像ファイルのURL／overlay.html と同じフォルダからの相対パス。空欄なら表示なし）</label>
+    <input id="fUrl" placeholder="https://youtu.be/xxxx?t=95　／　videos/clip1.mp4　／　images/map.png">
+    <div class="grid3">
+      <div><label>開始（秒 or 分:秒）</label><input id="fStart" placeholder="例 1:35"></div>
+      <div><label>終了（任意・ループ）</label><input id="fEnd" placeholder="例 1:50"></div>
+      <div><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--fg)"><input type="checkbox" id="fSound" style="width:auto"> 音声あり</label></div>
+    </div>
+    <div id="fCheck" class="mut" style="margin-top:6px"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="saveSendBtn">保存して表示</button>
+      <button id="saveBtn">保存のみ</button>
+      <button id="sendOnlyBtn">保存せず表示</button>
+      <button id="clearBtn">新規入力に戻す</button>
+      <button id="cancelInsertBtn" style="display:none">挿入をやめて最後に追加</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem("rtaCtl." + k, JSON.stringify(v)); }catch(e){} }
+};
+let presets = LS.get("presets", []);
+let current = LS.get("current", -1);
+let shown = LS.get("shown", false);
+let editing = -1;
+const save = () => {
+  LS.set("presets", presets); LS.set("current", current); LS.set("shown", shown); writeFile();
+  // 場面リストが変わっていたら相方にも送る
+  const j = JSON.stringify(presets);
+  if (j !== syncedJson){ syncedJson = j; listRev = Date.now(); LS.set("rev", listRev); publishList(); }
+};
+let listRev = LS.get("rev", 0);
+let syncedJson = JSON.stringify(presets);
+const CLIENT_ID = Math.random().toString(36).slice(2, 10);
+
+$("topic").value = LS.get("topic", "");
+const DEFAULT_BROKER = "wss://broker.hivemq.com:8884/mqtt";
+{ const b = LS.get("broker", ""); $("server").value = b && !/ntfy\.sh/.test(b) ? b : DEFAULT_BROKER; }
+if (!$("topic").value) $("setup").open = true;
+$("topic").addEventListener("change", () => LS.set("topic", $("topic").value.trim()));
+$("server").addEventListener("change", () => { LS.set("broker", $("server").value.trim()); resetClient(); });
+$("topic").addEventListener("change", () => { ensureClient().then(subscribeTopics).catch(() => {}); });
+
+function log(s, err){ $("log").textContent = s; $("log").style.color = err ? "var(--red)" : ""; }
+
+function parseTime(s){
+  s = String(s || "").trim(); if (!s) return 0;
+  if (/^\d+(\.\d+)?$/.test(s)) return +s;
+  if (/^\d+(:\d{1,2}){1,2}$/.test(s)) return s.split(":").map(Number).reduce((a, b) => a * 60 + b, 0);
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  return m && m[0] ? (+(m[1]||0))*3600 + (+(m[2]||0))*60 + (+(m[3]||0)) : NaN;
+}
+function fmtTime(n){ n = Math.floor(+n || 0); return n ? Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0") : ""; }
+function ytId(url){
+  try{
+    const u = new URL(url); const h = u.hostname.replace(/^(www|m)\./, "");
+    if (h === "youtu.be") return u.pathname.slice(1).split("/")[0] || null;
+    if (h.endsWith("youtube.com") || h === "youtube-nocookie.com"){
+      if (u.searchParams.get("v")) return u.searchParams.get("v");
+      const m = u.pathname.match(/\/(embed|shorts|live)\/([^/?]+)/); if (m) return m[2];
+    }
+  }catch(e){}
+  return null;
+}
+function ytT(url){ try{ const u = new URL(url); const t = u.searchParams.get("t") || u.searchParams.get("start"); return t ? (parseTime(t) || 0) : 0; }catch(e){ return 0; } }
+
+function readForm(){
+  const url = $("fUrl").value.trim();
+  let start = parseTime($("fStart").value), end = parseTime($("fEnd").value);
+  if (isNaN(start) || isNaN(end)) throw new Error("開始・終了は「95」や「1:35」の形で入力してください");
+  if (!start && url) start = ytT(url);
+  return { title: $("fTitle").value.trim(), text: $("fText").value,
+           video: url ? { url, start, end: end || 0, sound: $("fSound").checked } : null };
+}
+function fillForm(p){
+  $("fTitle").value = p ? p.title || "" : "";
+  $("fText").value = p ? p.text || "" : "";
+  const v = p && p.video;
+  $("fUrl").value = v ? v.url : "";
+  $("fStart").value = v ? fmtTime(v.start) : "";
+  $("fEnd").value = v ? fmtTime(v.end) : "";
+  $("fSound").checked = !!(v && v.sound);
+  checkUrl();
+}
+function checkUrl(){
+  const u = $("fUrl").value.trim(); const id = u && ytId(u);
+  $("fCheck").textContent = !u ? "" : id ? `YouTube動画（ID: ${id}）として表示します`
+    : isImage(u) ? "画像として表示します（開始・終了・音声の設定は無視されます）" : "動画ファイルとして表示します";
+}
+function isImage(url){
+  let path = url;
+  try{ path = new URL(url, "https://x/").pathname; }catch(e){}
+  return /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(path);
+}
+$("fUrl").addEventListener("input", checkUrl);
+
+/* ===== 中継サーバー（MQTT）への接続 ===== */
+let client = null, clientUrl = "", clientReady = null;
+function resetClient(){ if (client){ try{ client.end(true); }catch(e){} } client = null; clientReady = null; }
+function ensureClient(){
+  const url = $("server").value.trim() || DEFAULT_BROKER;
+  if (!window.mqtt) return Promise.reject(new Error("通信ライブラリを読み込めませんでした。ネット接続を確認してページを再読み込みしてください"));
+  if (client && clientUrl === url && clientReady) return clientReady;
+  resetClient(); clientUrl = url;
+  client = mqtt.connect(url, { clientId: "rta_ctl_" + CLIENT_ID, reconnectPeriod: 3000, connectTimeout: 10000, clean: true });
+  client.on("connect", () => { subTopic = ""; subscribeTopics(); });
+  client.on("message", onMqttMessage);
+  client.on("reconnect", () => log("中継サーバーに再接続中…"));
+  client.on("offline", () => log("中継サーバーとの接続が切れています（自動で再接続します）", true));
+  clientReady = new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("中継サーバーに接続できません（タイムアウト）")), 12000);
+    client.once("connect", () => { clearTimeout(t); log("中継サーバーに接続しました"); resolve(client); });
+    client.once("error", e => { clearTimeout(t); reject(e); });
+  });
+  clientReady.catch(() => { clientReady = null; });
+  return clientReady;
+}
+function waitConnected(c){
+  if (c.connected) return Promise.resolve(c);
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("中継サーバーに接続できません")), 10000);
+    c.once("connect", () => { clearTimeout(t); resolve(c); });
+  });
+}
+
+/* ===== 場面リストと表示状態の同期 ===== */
+const baseTopic = () => "rta-panel/v1/" + $("topic").value.trim();
+let subTopic = "", gotScenes = false, listPending = false;
+function subscribeTopics(){
+  if (!client || !client.connected) return;
+  const t = $("topic").value.trim();
+  if (!/^[-_A-Za-z0-9]{1,64}$/.test(t)) return;
+  const base = baseTopic();
+  if (subTopic === base) return;
+  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence"]);
+  subTopic = base; gotScenes = false;
+  client.subscribe([base, base + "/scenes"], { qos: 1 });
+  client.subscribe(base + "/presence", { qos: 0 });
+  remotes.clear(); showRemote();
+  // サーバーにまだリストが無ければ、自分のリストを置いておく
+  setTimeout(() => { if (!gotScenes && subTopic === base && presets.length) publishList(); }, 2500);
+  if (listPending) publishList();
+}
+function publishList(){
+  if (!client || !client.connected || !subTopic){ listPending = true; return; }
+  listPending = false;
+  const body = JSON.stringify({ rev: listRev, from: CLIENT_ID, presets });
+  client.publish(subTopic + "/scenes", body, { qos: 1, retain: true }, err => {
+    if (err){ listPending = true; log("場面リストの共有に失敗しました: " + err.message, true); }
+  });
+}
+function onMqttMessage(topic, payload){
+  const text = payload.toString();
+  if (!subTopic || !text) return;
+  if (topic === subTopic + "/scenes"){
+    gotScenes = true;
+    let d; try{ d = JSON.parse(text); }catch(e){ return; }
+    if (d.from === CLIENT_ID) return;
+    let list; try{ list = parseList(JSON.stringify(d)); }catch(e){ return; }
+    const j = JSON.stringify(list);
+    if (j === JSON.stringify(presets)){ listRev = Math.max(listRev, d.rev || 0); syncedJson = j; return; }
+    if ((d.rev || 0) >= listRev){
+      const editingTitle = editing >= 0 && presets[editing] ? presets[editing].title : null;
+      presets = list; listRev = d.rev || Date.now(); syncedJson = j; LS.set("rev", listRev);
+      if (editing >= presets.length || (editingTitle !== null && (!presets[editing] || presets[editing].title !== editingTitle))) editing = -1;
+      if (insertAt > presets.length) insertAt = -1;
+      save(); render();
+      log("相手の変更を場面リストに反映しました " + new Date().toLocaleTimeString());
+    } else {
+      publishList();   // こちらの方が新しい
+    }
+  } else if (topic === subTopic + "/presence"){
+    let d; try{ d = JSON.parse(text); }catch(e){ return; }
+    if (!d || d.from === CLIENT_ID) return;
+    if (d.editing) remotes.set(d.from, { ...d, seen: Date.now() }); else remotes.delete(d.from);
+    showRemote();
+  } else if (topic === subTopic){
+    // 今オーバーレイに出ている内容（誰が送ったかに関係なく）を画面に反映
+    let st; try{ st = JSON.parse(text); }catch(e){ return; }
+    shown = !!st.show;
+    if (shown){ const i = presets.findIndex(p => p.title === st.title && p.text === st.text); current = i; }
+    LS.set("current", current); LS.set("shown", shown); render();
+  }
+}
+
+async function publish(state){
+  const topic = $("topic").value.trim();
+  if (!topic){ $("setup").open = true; log("先に「接続設定」でトピック名を入れてください", true); return false; }
+  if (!/^[-_A-Za-z0-9]{1,64}$/.test(topic)){ $("setup").open = true; log("トピック名は半角英数字・-・_ の64文字以内にしてください", true); return false; }
+  const body = JSON.stringify({ ...state, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
+  const bytes = new TextEncoder().encode(body).length;
+  if (bytes > 60000){ log(`解説テキストが長すぎます（${bytes}バイト）。少し短くしてください`, true); return false; }
+  try{
+    const c = await waitConnected(await ensureClient());
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("サーバーからの応答がありません")), 10000);
+      c.publish(baseTopic(), body, { qos: 1, retain: true }, err => { clearTimeout(t); err ? reject(err) : resolve(); });
+    });
+    log("送信しました " + new Date().toLocaleTimeString());
+    return true;
+  }catch(e){ log("送信に失敗しました: " + e.message, true); return false; }
+}
+
+async function showPreset(i){
+  if (i < 0 || i >= presets.length) return;
+  const p = presets[i];
+  if (await publish({ show: true, title: p.title, text: p.text, video: p.video })){ current = i; shown = true; save(); render(); }
+}
+async function hide(){ if (await publish({ show: false })){ shown = false; save(); render(); } }
+function next(){ if (presets.length) showPreset(Math.min(current + 1, presets.length - 1)); }
+function prev(){ if (presets.length) showPreset(Math.max(current - 1, 0)); }
+
+function render(){
+  const list = $("list"); list.innerHTML = "";
+  $("empty").style.display = presets.length ? "none" : "";
+  presets.forEach((p, i) => {
+    const d = document.createElement("div");
+    d.className = "preset" + (shown && i === current ? " active" : "") + (editing === i ? " editing" : "");
+    d.draggable = true; d.dataset.i = i;
+    d.innerHTML = `<div class="numcol"><span class="grip" title="ドラッグで並べ替え">⠿</span><button class="num" data-a="moveTo" title="クリックで番号を指定して移動">${i + 1}</button></div>
+      <div><div class="ptitle"></div><div class="ptext"></div><div class="pvid"></div></div>
+      <div class="pbtns"><button class="primary" data-a="show">表示</button><button data-a="edit">編集</button>
+      <button data-a="insert" title="この場面のすぐ下に新しい場面を追加">＋下に追加</button>
+      <button data-a="up" title="上へ">↑</button><button data-a="down" title="下へ">↓</button><button class="danger" data-a="del">削除</button></div>`;
+    d.querySelector(".ptitle").textContent = p.title || "（無題）";
+    d.querySelector(".ptext").textContent = p.text || "";
+    d.querySelector(".pvid").textContent = p.video ? (isImage(p.video.url) ? "🖼 " : "▶ ") + p.video.url + (p.video.start ? "  @" + fmtTime(p.video.start) : "") : "";
+    d.querySelectorAll("button").forEach(b => b.onclick = () => act(b.dataset.a, i));
+    d.addEventListener("dragstart", e => { dragFrom = i; d.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); });
+    d.addEventListener("dragend", () => { dragFrom = -1; d.classList.remove("dragging"); clearDropMarks(); });
+    d.addEventListener("dragover", e => {
+      if (dragFrom < 0) return; e.preventDefault();
+      const after = e.offsetY > d.clientHeight / 2 || e.clientY > d.getBoundingClientRect().top + d.clientHeight / 2;
+      clearDropMarks(); d.classList.add(after ? "drop-after" : "drop-before");
+    });
+    d.addEventListener("drop", e => {
+      e.preventDefault(); if (dragFrom < 0) return;
+      const after = e.clientY > d.getBoundingClientRect().top + d.clientHeight / 2;
+      let to = after ? i + 1 : i;
+      if (dragFrom < to) to--;
+      const from = dragFrom; dragFrom = -1; clearDropMarks();
+      move(from, to);
+    });
+    list.appendChild(d);
+    if (insertAt === i + 1 && editing < 0){
+      const m = document.createElement("div"); m.className = "insert-mark"; m.textContent = "＋ ここに追加されます";
+      list.appendChild(m);
+    }
+  });
+  $("badge").textContent = shown ? "表示中" : "非表示";
+  $("badge").className = "badge" + (shown ? "" : " off");
+  $("curTitle").textContent = shown ? (presets[current] ? `${current + 1}. ${presets[current].title || "（無題）"}` : "（リスト外の内容を表示中）")
+                                    : (presets[current] ? `次は ${Math.min(current + 2, presets.length)}. から` : "—");
+  updateHead();
+  if (typeof showRemote === "function") showRemote();
+}
+let dragFrom = -1;
+function clearDropMarks(){ document.querySelectorAll(".drop-before,.drop-after").forEach(el => el.classList.remove("drop-before", "drop-after")); }
+
+let insertAt = -1;   // -1 = 末尾に追加
+function updateHead(){
+  $("edHead").textContent = editing >= 0 ? `場面 ${editing + 1} を編集`
+    : insertAt >= 0 && insertAt < presets.length ? `場面 ${insertAt} の下に追加（新しい場面は ${insertAt + 1} 番になります）`
+    : "場面を追加（リストの最後に入ります）";
+  $("cancelInsertBtn").style.display = editing < 0 && insertAt >= 0 && insertAt < presets.length ? "" : "none";
+}
+
+// 並べ替え：from 番目を to 番目へ（0始まり）。表示中・編集中の位置も追従させる
+function move(from, to){
+  to = Math.max(0, Math.min(to, presets.length - 1));
+  if (from === to){ render(); return; }
+  const [item] = presets.splice(from, 1);
+  presets.splice(to, 0, item);
+  const fix = x => x === from ? to : (from < x && x <= to) ? x - 1 : (to <= x && x < from) ? x + 1 : x;
+  if (current >= 0) current = fix(current);
+  if (editing >= 0) editing = fix(editing);
+  save(); render();
+  log(`「${item.title || "無題"}」を ${to + 1} 番に移動しました`);
+}
+function clearForm(){ editing = -1; insertAt = -1; fillForm(null); render(); }
+function act(a, i){
+  if (a === "show") showPreset(i);
+  else if (a === "edit"){ editing = i; insertAt = -1; fillForm(presets[i]); render(); noteActivity(); $("editor").scrollIntoView({ behavior: "smooth" }); }
+  else if (a === "insert"){ editing = -1; insertAt = i + 1; fillForm(null); render(); noteActivity(); $("editor").scrollIntoView({ behavior: "smooth" }); $("fTitle").focus({ preventScroll: true }); }
+  else if (a === "up" && i > 0) move(i, i - 1);
+  else if (a === "down" && i < presets.length - 1) move(i, i + 1);
+  else if (a === "moveTo"){
+    const v = prompt(`「${presets[i].title || "無題"}」を何番に移動しますか？（1〜${presets.length}）`, String(i + 1));
+    if (v == null) return;
+    const n = parseInt(v.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)), 10);
+    if (!(n >= 1 && n <= presets.length)){ log(`1〜${presets.length} の番号を入力してください`, true); return; }
+    move(i, n - 1);
+  }
+  else if (a === "del"){
+    if (!confirm(`「${presets[i].title || "無題"}」を削除しますか？`)) return;
+    presets.splice(i, 1);
+    if (current === i) current = -1; else if (current > i) current--;
+    if (editing === i){ editing = -1; fillForm(null); } else if (editing > i) editing--;
+    if (insertAt > i) insertAt--;
+    save(); render();
+  }
+}
+function saveForm(){
+  const p = readForm();
+  if (editing >= 0) presets[editing] = p;
+  else if (insertAt >= 0 && insertAt < presets.length){
+    presets.splice(insertAt, 0, p);
+    if (current >= insertAt) current++;
+    editing = insertAt; insertAt = -1;
+  }
+  else { presets.push(p); editing = presets.length - 1; insertAt = -1; }
+  save(); render(); return editing;
+}
+
+$("saveSendBtn").onclick = () => { try{ showPreset(saveForm()); }catch(e){ log(e.message, true); } };
+$("saveBtn").onclick = () => { try{ saveForm(); log("保存しました"); }catch(e){ log(e.message, true); } };
+$("sendOnlyBtn").onclick = async () => {
+  try{ const p = readForm(); if (await publish({ show: true, ...p })){ current = -1; shown = true; save(); render(); } }
+  catch(e){ log(e.message, true); }
+};
+$("clearBtn").onclick = clearForm;
+$("cancelInsertBtn").onclick = () => { insertAt = -1; render(); };
+$("hideBtn").onclick = hide;
+$("nextBtn").onclick = next;
+$("prevBtn").onclick = prev;
+
+$("genBtn").onclick = () => {
+  if ($("topic").value && !confirm("トピック名を作り直すと、配信者側の overlay.html も書き換えが必要です。続けますか？")) return;
+  const a = new Uint8Array(12); crypto.getRandomValues(a);
+  $("topic").value = "rta_" + Array.from(a, b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+  LS.set("topic", $("topic").value);
+  log("トピック名を作りました。配信者に送って overlay.html に設定してもらってください");
+};
+$("copyTopicBtn").onclick = async () => {
+  try{ await navigator.clipboard.writeText($("topic").value); log("トピック名をコピーしました"); }
+  catch(e){ $("topic").select(); log("自動コピーできませんでした。選択状態なので Ctrl+C でコピーしてください", true); }
+};
+$("testBtn").onclick = async () => {
+  if (await publish({ show: true, title: "テスト表示", text: "接続できています。\n操作画面の「非表示」で消せます。", video: null })){ current = -1; shown = true; save(); render(); }
+};
+
+$("exportBtn").onclick = () => {
+  const blob = new Blob([JSON.stringify({ version: 1, presets }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "rta-scenes.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try{
+    const clean = parseList(await f.text());
+    if (presets.length && !confirm(`${clean.length}件を読み込みます。\nOK：今のリストを置き換え／キャンセル：末尾に追加`)) presets = presets.concat(clean);
+    else { presets = clean; current = -1; }
+    save(); clearForm(); log(`${clean.length}件を読み込みました`);
+  }catch(err){ log("読み込めませんでした: " + err.message, true); }
+};
+
+document.addEventListener("keydown", e => {
+  const t = e.target.tagName;
+  if (t === "INPUT" || t === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[1-9]$/.test(e.key)){ showPreset(+e.key - 1); e.preventDefault(); }
+  else if (e.key === "ArrowRight"){ next(); e.preventDefault(); }
+  else if (e.key === "ArrowLeft"){ prev(); e.preventDefault(); }
+  else if (e.key === "h" || e.key === "H" || e.key === "Escape"){ hide(); e.preventDefault(); }
+});
+
+/* ===== 保存ファイルへの自動保存（Chrome / Edge） ===== */
+function parseList(text){
+  if (!String(text).trim()) return [];
+  const data = JSON.parse(text);
+  const arr = Array.isArray(data) ? data : data.presets;
+  if (!Array.isArray(arr)) throw new Error("場面リストの形式ではありません");
+  return arr.map(p => ({ title: String(p.title || ""), text: String(p.text || ""),
+    video: p.video && p.video.url ? { url: String(p.video.url), start: +p.video.start || 0, end: +p.video.end || 0, sound: !!p.video.sound } : null }));
+}
+const serialize = () => JSON.stringify({ version: 1, presets }, null, 2);
+
+const idb = {
+  _db: null,
+  open(){ return this._db || (this._db = new Promise((res, rej) => {
+    const r = indexedDB.open("rtaCtl", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  })); },
+  async run(mode, fn){ const db = await this.open(); return new Promise((res, rej) => {
+    const t = db.transaction("kv", mode); const r = fn(t.objectStore("kv"));
+    t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+  }); },
+  get(k){ return this.run("readonly", s => s.get(k)); },
+  set(k, v){ return this.run("readwrite", s => s.put(v, k)); },
+  del(k){ return this.run("readwrite", s => s.delete(k)); }
+};
+
+const FS_OK = "showSaveFilePicker" in window && "indexedDB" in window;
+let fileHandle = null, fileReady = false, writeChain = Promise.resolve();
+const FILE_TYPES = [{ description: "場面リスト", accept: { "application/json": [".json"] } }];
+
+function fileStatus(msg, state){
+  $("fileState").textContent = msg;
+  $("fileBar").className = "filebar " + state;
+  $("fileMini").className = state;
+  $("fileMini").textContent = state === "ok" ? "保存: ファイルに自動保存中" : state === "warn" ? "保存: ファイル未接続" : "保存: ブラウザ内";
+  const linked = !!fileHandle;
+  $("fileNewBtn").style.display = FS_OK && !linked ? "" : "none";
+  $("fileOpenBtn").style.display = FS_OK ? "" : "none";
+  $("fileReconnectBtn").style.display = linked && !fileReady ? "" : "none";
+  $("fileUnlinkBtn").style.display = linked ? "" : "none";
+}
+function okStatus(){ fileStatus(`「${fileHandle.name}」に自動保存中（最終保存 ${new Date().toLocaleTimeString()}）`, "ok"); }
+
+let unsavedToFile = false;
+function writeFile(){
+  if (fileHandle && !fileReady) unsavedToFile = true;
+  if (!fileHandle || !fileReady) return writeChain;
+  unsavedToFile = false;
+  const h = fileHandle, text = serialize();
+  writeChain = writeChain.then(async () => {
+    const w = await h.createWritable(); await w.write(text); await w.close();
+    if (h === fileHandle) okStatus();
+  }).catch(e => {
+    if (h !== fileHandle) return;
+    fileReady = false;
+    fileStatus(`「${h.name}」に保存できませんでした（${e.message}）。「再接続」を押してください。ブラウザ内には保存されています`, "warn");
+  });
+  return writeChain;
+}
+
+// ファイルの内容と画面のリストを突き合わせる。違えばどちらを残すか聞く
+async function syncFromFile(h){
+  const list = parseList(await (await h.getFile()).text());
+  if (JSON.stringify(list) !== JSON.stringify(presets)){
+    const useFile = !presets.length || (list.length && confirm(
+      `保存ファイル「${h.name}」（${list.length}件）と、今の画面のリスト（${presets.length}件）が違います。\n\n` +
+      `OK：ファイルの内容を読み込む\nキャンセル：今の画面のリストでファイルを上書きする`));
+    if (useFile){ presets = list; current = -1; editing = -1; insertAt = -1; fillForm(null); }
+  }
+  fileHandle = h; fileReady = true;
+  await idb.set("handle", h);
+  save(); render(); okStatus();
+}
+
+$("fileNewBtn").onclick = async () => {
+  try{
+    const h = await window.showSaveFilePicker({ suggestedName: "rta-scenes.json", types: FILE_TYPES });
+    fileHandle = h; fileReady = true;
+    await idb.set("handle", h);
+    await writeFile();
+    log(`「${h.name}」を作りました。以後の変更は自動で保存されます`);
+  }catch(e){ if (e.name !== "AbortError") log("保存ファイルを作れませんでした: " + e.message, true); }
+};
+$("fileOpenBtn").onclick = async () => {
+  try{
+    const [h] = await window.showOpenFilePicker({ types: FILE_TYPES });
+    if (await h.requestPermission({ mode: "readwrite" }) !== "granted"){ log("書き込みが許可されませんでした", true); return; }
+    await syncFromFile(h);
+    log(`「${h.name}」につなぎました`);
+  }catch(e){ if (e.name !== "AbortError") log("保存ファイルを開けませんでした: " + e.message, true); }
+};
+$("fileReconnectBtn").onclick = async () => {
+  if (!fileHandle) return;
+  try{
+    if (await fileHandle.requestPermission({ mode: "readwrite" }) !== "granted"){ log("書き込みが許可されませんでした", true); return; }
+    await syncFromFile(fileHandle);
+    log(`「${fileHandle.name}」に再接続しました`);
+  }catch(e){
+    log(`再接続できませんでした（${e.message}）。ファイルが移動・削除された場合は「保存ファイルを開く」で選び直してください`, true);
+  }
+};
+$("fileUnlinkBtn").onclick = async () => {
+  if (!confirm("保存ファイルとのつながりを解除しますか？（ファイル自体は消えません）")) return;
+  fileHandle = null; fileReady = false;
+  try{ await idb.del("handle"); }catch(e){}
+  fileStatus("保存ファイル未設定：場面リストはこのブラウザの中にだけ保存されています", "off");
+};
+
+async function initFile(){
+  if (!FS_OK){
+    fileStatus("このブラウザはファイルへの自動保存に対応していません（Chrome か Edge で開くと使えます）。今はブラウザの中にだけ保存されています。こまめに「書き出し」をしてください", "warn");
+    return;
+  }
+  fileStatus("保存ファイル未設定：場面リストはこのブラウザの中にだけ保存されています", "off");
+  let h = null;
+  try{ h = await idb.get("handle"); }catch(e){}
+  if (!h) return;
+  fileHandle = h; fileReady = false;
+  try{
+    if (await h.queryPermission({ mode: "readwrite" }) === "granted"){ await syncFromFile(h); return; }
+  }catch(e){}
+  fileStatus(`保存ファイル「${h.name}」に「再接続」を押してください（ブラウザを開き直すたびに1回必要です）。押すまでの変更はブラウザ内にだけ保存されます`, "warn");
+}
+window.addEventListener("beforeunload", e => {
+  if (FS_OK && fileHandle && !fileReady && unsavedToFile){ e.preventDefault(); e.returnValue = ""; }
+});
+
+/* ===== 編集中の表示（相手に知らせる／相手の状態を見る） ===== */
+$("myName").value = LS.get("name", "");
+$("myName").addEventListener("change", () => { LS.set("name", $("myName").value.trim()); if (announced) sendPresence(true); });
+const remotes = new Map();
+let announced = false, lastActivity = 0, lastSent = 0;
+function myEditTarget(){
+  if (editing >= 0) return { mode: "edit", index: editing, title: presets[editing] ? presets[editing].title : "" };
+  if (insertAt >= 0 && insertAt < presets.length) return { mode: "insert", index: insertAt, title: $("fTitle").value.trim() };
+  return { mode: "new", index: -1, title: $("fTitle").value.trim() };
+}
+function sendPresence(on){
+  if (!client || !client.connected || !subTopic) return;
+  const body = JSON.stringify({ from: CLIENT_ID, name: $("myName").value.trim() || "相手", editing: on, ...(on ? myEditTarget() : {}) });
+  client.publish(subTopic + "/presence", body, { qos: 0, retain: false });
+  announced = on; lastSent = Date.now();
+}
+function noteActivity(){
+  lastActivity = Date.now();
+  if (!announced || Date.now() - lastSent > 3000) sendPresence(true);
+}
+["input", "focusin"].forEach(ev => $("editor").addEventListener(ev, noteActivity));
+function stopEditingSoon(){ setTimeout(() => { if (announced && editing < 0 && insertAt < 0 && !$("fTitle").value && !$("fText").value) sendPresence(false); }, 50); }
+["saveSendBtn", "saveBtn", "sendOnlyBtn", "clearBtn"].forEach(id => $(id).addEventListener("click", () => {
+  const at = Date.now();
+  setTimeout(() => { if (lastActivity <= at) { lastActivity = 0; sendPresence(false); } }, 100);
+}));
+setInterval(() => {
+  // 自分：入力が続いている間は4秒ごとに知らせ、20秒操作がなければ終了扱い
+  if (announced){ if (Date.now() - lastActivity < 20000) sendPresence(true); else sendPresence(false); }
+  // 相手：12秒知らせが来なければ消す
+  let changed = false;
+  for (const [k, v] of remotes) if (Date.now() - v.seen > 12000){ remotes.delete(k); changed = true; }
+  if (changed) showRemote();
+}, 4000);
+window.addEventListener("pagehide", () => { if (announced) sendPresence(false); });
+
+function remoteIndex(r){
+  if (r.mode !== "edit") return -1;
+  if (presets[r.index] && presets[r.index].title === r.title) return r.index;
+  return presets.findIndex(p => p.title === r.title);
+}
+function showRemote(){
+  const box = $("remoteEdit");
+  document.querySelectorAll(".preset.remote-editing").forEach(el => el.classList.remove("remote-editing"));
+  document.querySelectorAll(".remote-tag").forEach(el => el.remove());
+  const lines = []; let clash = null;
+  for (const r of remotes.values()){
+    const i = remoteIndex(r);
+    if (r.mode === "edit" && i >= 0){
+      lines.push(`✏ ${r.name} が編集中：場面 ${i + 1}「${presets[i].title || "無題"}」`);
+      const row = document.querySelector(`.preset[data-i="${i}"]`);
+      if (row){
+        row.classList.add("remote-editing");
+        const tag = document.createElement("span"); tag.className = "remote-tag"; tag.textContent = `${r.name} が編集中`;
+        row.querySelector(".ptitle").appendChild(tag);
+      }
+      if (editing === i) clash = r.name;
+    } else if (r.mode === "insert"){
+      lines.push(`✏ ${r.name} が場面 ${r.index} の下に新しい場面を追加中${r.title ? "「" + r.title + "」" : ""}`);
+    } else {
+      lines.push(`✏ ${r.name} が新しい場面を追加中${r.title ? "「" + r.title + "」" : ""}`);
+    }
+  }
+  box.textContent = lines.join("　／　");
+  box.style.display = lines.length ? "block" : "none";
+  $("edWarn").textContent = clash ? `⚠ ${clash} もこの場面を編集中です。保存すると、どちらかの変更が上書きされます` : "";
+  $("edWarn").style.display = clash ? "block" : "none";
+}
+
+render();
+initFile();
+if ($("topic").value) ensureClient().catch(e => log("中継サーバーに接続できません: " + e.message, true));
+</script>
+</body>
+</html>
