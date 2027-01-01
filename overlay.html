@@ -24,6 +24,7 @@
   #text .inline-media img,#text .inline-media video{display:block;max-width:var(--imgw,100%);max-height:calc(45vh * var(--imgs,1));margin:0 auto;border-radius:6px;background:#000}
   #text .inline-media iframe{display:block;width:var(--imgw,100%);margin:0 auto;aspect-ratio:16/9;border:0;border-radius:6px;background:#000}
   #text .gap{height:.35em}
+  #text .nowrap{white-space:nowrap}
   #text{transition:opacity .25s ease}
   #text .ph{height:calc(45vh * var(--imgs,1))}
   #pager{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:16px;font-weight:800;color:var(--accent);line-height:1}
@@ -211,7 +212,19 @@ function renderUnits(units, measure){
   units = flatUnits(units);
   const box = $("text"); box.textContent = "";
   let buf = [];
-  const flush = () => { if (buf.length){ box.appendChild(document.createTextNode(buf.join("\n"))); buf = []; } };
+  const flush = () => {
+    if (!buf.length) return;
+    // 行の中の【まとめ】…【/まとめ】は、途中で折り返さないひとかたまりにする
+    const text = buf.join("\n"); buf = [];
+    const re = /[\[［【]まとめ[\]］】]([\s\S]*?)[\[［【][\/／]まとめ[\]］】]/g; let last = 0, m;
+    while ((m = re.exec(text))){
+      if (m.index > last) box.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const sp = document.createElement("span"); sp.className = "nowrap"; sp.textContent = m[1]; box.appendChild(sp);
+      last = m.index + m[0].length;
+    }
+    const rest = text.slice(last).replace(/[\[［【][\/／]?まとめ[\]］】]/g, "");   // 片方だけの印は消す
+    if (rest) box.appendChild(document.createTextNode(rest));
+  };
   for (const u of units){
     if (u.k === "line") buf.push(u.s);
     else if (u.k === "gap"){ flush(); const g = document.createElement("div"); g.className = "gap"; box.appendChild(g); }
