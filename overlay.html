@@ -221,10 +221,18 @@ function toUnits(text, video){
       if (NO_AUTO.test(line)){ curNoAuto = true; continue; }
       if (KEEP_BEGIN.test(line)){ if (!group){ group = { k: "group", units: [] }; top.push(group); units = group.units; } continue; }
       if (KEEP_END.test(line)){ group = null; units = top; continue; }
+      if (BREAK.test(line)){ group = null; units = top; top.push({ k: "break" }); continue; }
+      // 【まとめ】と【/まとめ】が別々の行にあるとき（文字と同じ行に書いた場合も）は、そのあいだをページで分けない。
+      // 同じ行の中で閉じているものは、折り返さない印としてそのまま残す
+      let txt = line, opens = 0, closes = 0;
+      txt = txt.replace(/[\[［【]まとめ[\]］】]([\s\S]*?)[\[［【][\/／]まとめ[\]］】]/g, (m0) => m0.replace(/[【［\[]/g, "\u0001").replace(/[】］\]]/g, "\u0002"));
+      txt = txt.replace(/\u0001[\/／]?まとめ\u0002/g, m0 => m0).replace(/[\[［【]まとめ[\]］】]/g, () => { opens++; return ""; }).replace(/[\[［【][\/／]まとめ[\]］】]/g, () => { closes++; return ""; });
+      txt = txt.replace(/\u0001/g, "【").replace(/\u0002/g, "】");
+      if (opens && !group){ group = { k: "group", units: [] }; top.push(group); units = group.units; }
       const prev = units[units.length - 1];
-      if (BREAK.test(line)){ group = null; units = top; top.push({ k: "break" }); }
-      else if (!line.trim()){ if (prev && prev.k !== "gap" && prev.k !== "break") units.push({ k: "gap" }); }   // 空行は小さなすき間に
-      else units.push({ k: "line", s: line });
+      if (!txt.trim()){ if (txt !== line){ /* 印だけの行 */ } else if (prev && prev.k !== "gap" && prev.k !== "break") units.push({ k: "gap" }); }   // 空行は小さなすき間に
+      else units.push({ k: "line", s: txt });
+      if (closes && group){ group = null; units = top; }
     }
   };
   while ((m = MARK.exec(text))){

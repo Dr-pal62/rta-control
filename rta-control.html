@@ -203,7 +203,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
-const APP_VERSION = "2027-01-02-4";   // 更新のたびに変える（新しい版のお知らせに使う）
+const APP_VERSION = "2027-01-02-5";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
