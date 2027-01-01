@@ -54,6 +54,7 @@ const CONFIG = {
   paging: true,          // 長い説明を、読める大きさで収まる分量ごとにページに分ける
   pageMinFont: 30,       // この大きさ(px)より小さくなるならページを分ける
   pageSeconds: 8,        // 何秒ごとに次のページへ送るか（最後まで行ったら1ページ目に戻る）。0 なら自動で送らない
+  samePageFont: true,    // ページが複数あるとき、全ページの文字の大きさをそろえる
   lineHeight: 1.4,       // 行間（小さいほど詰まって、文字を大きくできる）
   autoGrow: true,        // true: 枠に収まる最大の大きさまで文字を大きくする（false なら fontSize が最大）
   maxFontSize: 72,       // autoGrow のときの上限(px)
@@ -290,9 +291,28 @@ function updatePager(){
   const num = document.createElement("span"); num.className = "num"; num.textContent = `${pageIdx + 1} / ${pages.length}`;
   p.append(dots, num);
 }
+// ページが複数あるときは、全ページを一番小さくなるページの文字サイズにそろえる
+let pageCap = 0;
+function measureFit(us){
+  const el = $("text");
+  const fits = fs => { el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1; };
+  renderUnits(us, true);
+  let lo = 12, hi = CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize;
+  if (fits(hi)) return hi;
+  while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
+  return lo;
+}
 function layoutText(keepPage){
   fitTitle();
+  pageCap = 0;
+  $("pager").style.display = "none";
   pages = paginate(curUnits);
+  if (pages.length > 1){
+    // ページ番号の行が出るぶん文字の場所が狭くなるので、出した状態で分け直して測る
+    pageIdx = Math.min(pageIdx, pages.length - 1); updatePager();
+    pages = paginate(curUnits); updatePager();
+    if (CONFIG.samePageFont) pageCap = Math.min(...pages.map(measureFit));
+  }
   showPage(keepPage ? Math.min(pageIdx, pages.length - 1) : 0, false);
 }
 
@@ -309,7 +329,7 @@ window.addEventListener("resize", () => { if ($("panel").classList.contains("sho
 function fitText(){
   const el = $("text");
   const fits = fs => { el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1; };
-  let lo = 12, hi = CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize;
+  let lo = 12, hi = Math.min(CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize, pageCap || Infinity);
   if (!fits(hi)){
     while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
     fits(lo);
@@ -345,7 +365,7 @@ function applyCmd(text){
   if (d && d.page && pages.length > 1) showPage(pageIdx + (d.page > 0 ? 1 : -1), true);
 }
 // プレビュー：OBS側の overlay.html の設定を引き継ぎ、OBSで今出ているページに合わせる
-const CFG_KEYS = ["fontSize", "maxFontSize", "autoGrow", "imageSize", "paging", "pageMinFont", "pageSeconds", "lineHeight", "accent", "panelOpacity", "layout"];
+const CFG_KEYS = ["fontSize", "maxFontSize", "autoGrow", "imageSize", "paging", "pageMinFont", "pageSeconds", "samePageFont", "lineHeight", "accent", "panelOpacity", "layout"];
 let cfgKey = "";
 function adoptConfig(cfg){
   const k = JSON.stringify(cfg); if (!cfg || k === cfgKey) return false; cfgKey = k;
