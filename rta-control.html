@@ -116,7 +116,8 @@
     <h1 id="edHead">場面を追加</h1>
     <div id="edWarn"></div>
     <label>タイトル</label><input id="fTitle" placeholder="例：〇〇のショートカット">
-    <label>解説テキスト</label><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
+    <div class="row" style="justify-content:space-between;margin:10px 0 4px"><label style="margin:0">解説テキスト</label><button id="insMarkBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置に [画像] を入れる</button></div>
+    <div class="mut" style="margin:-2px 0 6px;font-size:12px">[画像] と書いた位置に、下の欄の画像・動画が入ります（書かなければ上に表示）。[画像:images/ファイル名] で別の画像も入れられます。テキスト欄に画像をドロップ／貼り付けすると、その位置に入ります。</div><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
     <label>参考動画・画像（YouTubeのURL／動画・画像ファイルのURL／overlay.html と同じフォルダからの相対パス。空欄なら表示なし）</label>
     <input id="fUrl" placeholder="https://youtu.be/xxxx?t=95　／　videos/clip1.mp4　／　images/map.png">
     <div class="grid3">
@@ -130,6 +131,7 @@
       <span id="imgDropText">画像をここにドロップ、または Ctrl+V で貼り付け → images フォルダに保存して上の欄に入力します</span>
       <button id="imgPickBtn" type="button">画像を選ぶ</button>
       <button id="imgDirBtn" type="button">保存先フォルダを設定</button>
+      <button id="imgImportBtn" type="button" class="primary" style="display:none">届いた画像を取り込む</button>
     </div>
     <div class="row" style="margin-top:12px">
       <button class="primary" id="saveSendBtn">保存して表示</button>
@@ -216,7 +218,7 @@ function checkUrl(){
   $("fCheck").textContent = !u ? "" : id ? `YouTube動画（ID: ${id}）として表示します`
     : isImage(u) ? "画像として表示します（開始・終了・音声の設定は無視されます）" : "動画ファイルとして表示します";
   const pv = $("imgPrev");
-  if (u && isImage(u)){ pv.onerror = () => { pv.style.display = "none"; }; pv.onload = () => { pv.style.display = "block"; }; pv.src = u; }
+  if (u && isImage(u)){ pv.onerror = () => { pv.style.display = "none"; }; pv.onload = () => { pv.style.display = "block"; }; pv.src = /^cloud:/.test(u) ? (cloudCache.get(u.slice(6)) || "") : u; }
   else { pv.removeAttribute("src"); pv.style.display = "none"; }
 }
 function isImage(url){
@@ -264,10 +266,12 @@ function subscribeTopics(){
   if (!/^[-_A-Za-z0-9]{1,64}$/.test(t)) return;
   const base = baseTopic();
   if (subTopic === base) return;
-  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence"]);
+  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence", subTopic + "/img/+"]);
   subTopic = base; gotScenes = false;
   client.subscribe([base, base + "/scenes"], { qos: 1 });
   client.subscribe(base + "/presence", { qos: 0 });
+  client.subscribe(base + "/img/+", { qos: 1 });
+  cloudCache.clear();
   remotes.clear(); showRemote();
   // サーバーにまだリストが無ければ、自分のリストを置いておく
   setTimeout(() => { if (!gotScenes && subTopic === base && presets.length) publishList(); }, 2500);
@@ -298,9 +302,14 @@ function onMqttMessage(topic, payload){
       if (insertAt > presets.length) insertAt = -1;
       save(); render();
       log("相手の変更を場面リストに反映しました " + new Date().toLocaleTimeString());
+      maybeImport();
     } else {
       publishList();   // こちらの方が新しい
     }
+  } else if (topic.startsWith(subTopic + "/img/")){
+    const name = topic.slice(subTopic.length + 5);
+    if (text) cloudCache.set(name, text); else cloudCache.delete(name);
+    checkUrl(); maybeImport();
   } else if (topic === subTopic + "/presence"){
     let d; try{ d = JSON.parse(text); }catch(e){ return; }
     if (!d || d.from === CLIENT_ID) return;
@@ -700,19 +709,21 @@ function imgStatus(msg, err){ $("imgDropText").textContent = msg; $("imgDropText
 function imgReadyText(){ return `画像をここにドロップ、または Ctrl+V で貼り付け → 「${imgDir.name}」フォルダに保存して上の欄に入力します`; }
 async function initImgDir(){
   if (!IMG_OK){
-    $("imgPickBtn").style.display = "none"; $("imgDirBtn").style.display = "none";
-    imgStatus("この画面では画像の保存はできません（配信するPCの Chrome か Edge で使えます）。画像は配信PCの images フォルダに入れて、欄に images/ファイル名 と入力してください");
+    $("imgDirBtn").style.display = "none";
+    imgStatus(CLOUD_TEXT);
     return;
   }
   try{ imgDir = await idb.get("imgDir"); }catch(e){}
   if (imgDir){ $("imgDirBtn").textContent = "保存先を変更"; imgStatus(imgReadyText()); }
-  else imgStatus("最初に「保存先フォルダを設定」で、overlay.html の隣にある images フォルダを選んでください");
+  else imgStatus("配信するPCでは「保存先フォルダを設定」で overlay.html の隣の images フォルダを選んでください。それ以外の画面では、画像を選ぶと配信PCに送られます");
+  maybeImport();
 }
 async function chooseImgDir(){
   const h = await window.showDirectoryPicker({ id: "rta-images", mode: "readwrite", startIn: "downloads" });
   if (h.name !== "images" && !confirm(`選んだフォルダは「${h.name}」です。overlay.html の隣の images フォルダでないと、OBSに表示されません。このまま使いますか？`)) return null;
   imgDir = h; await idb.set("imgDir", h);
   $("imgDirBtn").textContent = "保存先を変更"; imgStatus(imgReadyText());
+  maybeImport(true);
   return h;
 }
 async function getImgDir(){
@@ -731,8 +742,9 @@ function safeName(name, type){
   }
   return { base: base.slice(0, 40), ext };
 }
-async function saveImage(file){
+async function saveImage(file, inline){
   if (!file || !/^image\//.test(file.type)){ imgStatus("画像ファイルではありません", true); return; }
+  if (!(IMG_OK && imgDir)) return uploadCloud(file, inline);
   try{
     const dir = await getImgDir(); if (!dir) return;
     const { base, ext } = safeName(file.name || "", file.type);
@@ -740,15 +752,29 @@ async function saveImage(file){
     while (true){ try{ await dir.getFileHandle(name); name = `${base}-${n++}.${ext}`; }catch(e){ break; } }
     const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable(); await w.write(file); await w.close();
-    $("fUrl").value = `images/${name}`; checkUrl(); noteActivity();
-    imgStatus(`「${name}」を保存して欄に入力しました。「保存のみ」か「保存して表示」で場面に反映されます`);
+    if (inline){
+      if (!$("fUrl").value.trim()){ $("fUrl").value = `images/${name}`; checkUrl(); insertAtCaret("[画像]"); }
+      else insertAtCaret(`[画像:images/${name}]`);
+      imgStatus(`「${name}」を保存して、テキストのカーソル位置に入れました。「保存のみ」か「保存して表示」で場面に反映されます`);
+    } else {
+      $("fUrl").value = `images/${name}`; checkUrl();
+      imgStatus(`「${name}」を保存して欄に入力しました。「保存のみ」か「保存して表示」で場面に反映されます`);
+    }
+    noteActivity();
   }catch(e){ if (e.name !== "AbortError") imgStatus("画像を保存できませんでした: " + e.message, true); }
 }
+$("imgImportBtn").onclick = () => maybeImport(true);
 $("imgDirBtn").onclick = () => chooseImgDir().catch(e => { if (e.name !== "AbortError") imgStatus("フォルダを設定できませんでした: " + e.message, true); });
+const imgInput = document.createElement("input");
+imgInput.type = "file"; imgInput.accept = "image/*"; imgInput.style.display = "none"; document.body.appendChild(imgInput);
+imgInput.onchange = () => { const f = imgInput.files[0]; imgInput.value = ""; if (f) saveImage(f, pickInline); };
+let pickInline = false;
+$("imgPickBtn").onmousedown = $("imgPickBtn").ontouchstart = () => { pickInline = document.activeElement === $("fText"); };
 $("imgPickBtn").onclick = async () => {
+  if (!(IMG_OK && imgDir) || !("showOpenFilePicker" in window)){ imgInput.click(); return; }
   try{
     const [h] = await window.showOpenFilePicker({ types: [{ description: "画像", accept: { "image/*": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"] } }] });
-    await saveImage(await h.getFile());
+    await saveImage(await h.getFile(), pickInline);
   }catch(e){ if (e.name !== "AbortError") imgStatus("画像を選べませんでした: " + e.message, true); }
 };
 const dz = $("imgDrop");
@@ -759,14 +785,119 @@ const dz = $("imgDrop");
 ["dragleave", "drop"].forEach(ev => $("editor").addEventListener(ev, e => { if (ev === "dragleave" && $("editor").contains(e.relatedTarget)) return; dz.classList.remove("over"); }));
 $("editor").addEventListener("drop", e => {
   if (!IMG_OK || !e.dataTransfer || !e.dataTransfer.files.length) return;
-  e.preventDefault(); saveImage(e.dataTransfer.files[0]);
+  e.preventDefault(); saveImage(e.dataTransfer.files[0], e.target === $("fText"));
 });
 document.addEventListener("paste", e => {
   if (!IMG_OK) return;
   const item = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === "file" && /^image\//.test(i.type));
   if (!item) return;
-  e.preventDefault(); saveImage(item.getAsFile());
+  e.preventDefault(); saveImage(item.getAsFile(), document.activeElement === $("fText"));
 });
+let caretPos = null;
+["keyup", "click", "select", "input", "blur"].forEach(ev => $("fText").addEventListener(ev, () => { caretPos = $("fText").selectionStart; }));
+function insertAtCaret(str){
+  const t = $("fText"), v = t.value;
+  const i = caretPos == null ? v.length : Math.min(caretPos, v.length);
+  const before = v.slice(0, i), after = v.slice(i);
+  const pre = before && !before.endsWith("\n") ? "\n" : "", post = after && !after.startsWith("\n") ? "\n" : "";
+  t.value = before + pre + str + post + after;
+  caretPos = (before + pre + str + post).length;
+  t.focus(); t.setSelectionRange(caretPos, caretPos);
+  noteActivity();
+}
+$("insMarkBtn").onclick = () => insertAtCaret("[画像]");
+
+/* ===== スマホなどから中継サーバー経由で画像を送る ===== */
+const CLOUD_TEXT = "「画像を選ぶ」で写真を選ぶと、圧縮して配信PCに送ります（配信PCで操作画面が開いていれば images フォルダに自動で取り込まれます）。テキスト欄にカーソルを置いてから選ぶと、その位置に入ります";
+const cloudCache = new Map();
+async function compressImage(file){
+  if (file.type === "image/gif" && file.size <= 300000) return { blob: file, ext: "gif" };   // GIFアニメはそのまま
+  let src;
+  try{ src = await createImageBitmap(file); }
+  catch(e){ src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("画像を読み込めませんでした")); im.src = URL.createObjectURL(file); }); }
+  const W = src.width, H = src.height;
+  let max = 1600, q = 0.85, blob = null;
+  for (let k = 0; k < 8; k++){
+    const sc = Math.min(1, max / Math.max(W, H));
+    const cv = document.createElement("canvas"); cv.width = Math.round(W * sc); cv.height = Math.round(H * sc);
+    const x = cv.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(src, 0, 0, cv.width, cv.height);
+    blob = await new Promise(r => cv.toBlob(r, "image/jpeg", q));
+    if (blob && blob.size <= 230000) break;
+    if (q > 0.62) q -= 0.1; else max = Math.round(max * 0.8);
+  }
+  return { blob, ext: "jpg" };
+}
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function uploadCloud(file, inline){
+  if (!$("topic").value.trim()){ $("setup").open = true; imgStatus("先に接続設定でトピック名を入れてください", true); return; }
+  try{
+    imgStatus("画像を圧縮しています…");
+    const { blob, ext } = await compressImage(file);
+    const { base } = safeName(file.name || "", file.type);
+    const name = `${base}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    const data = await blobToDataURL(blob);
+    imgStatus(`送信中…（${Math.round(blob.size / 1024)}KB）`);
+    const c = await waitConnected(await ensureClient());
+    if (!subTopic) subscribeTopics();
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("サーバーからの応答がありません")), 20000);
+      c.publish(`${baseTopic()}/img/${name}`, data, { qos: 1, retain: true }, err => { clearTimeout(t); err ? reject(err) : resolve(); });
+    });
+    cloudCache.set(name, data);
+    const ref = `cloud:${name}`;
+    if (inline){
+      if (!$("fUrl").value.trim()){ $("fUrl").value = ref; checkUrl(); insertAtCaret("[画像]"); }
+      else insertAtCaret(`[画像:${ref}]`);
+    } else { $("fUrl").value = ref; checkUrl(); }
+    noteActivity();
+    imgStatus(`画像を送りました（${Math.round(blob.size / 1024)}KB）。「保存のみ」か「保存して表示」で場面に反映されます`);
+  }catch(e){ imgStatus("画像を送れませんでした: " + e.message, true); }
+}
+
+// 配信PC（images フォルダを設定済み）：場面で使われている送られてきた画像をフォルダに取り込み、参照を images/ に書き換える
+let importing = false;
+function usedCloudNames(){
+  const set = new Set(), re = /cloud:([^\]\s]+)/g;
+  for (const p of presets){
+    if (p.video && /^cloud:/.test(p.video.url)) set.add(p.video.url.slice(6));
+    let m; re.lastIndex = 0; while ((m = re.exec(p.text || ""))) set.add(m[1]);
+  }
+  return [...set].filter(n => cloudCache.has(n));
+}
+async function maybeImport(byUser){
+  if (importing || !(IMG_OK && imgDir)) return;
+  const names = usedCloudNames(); if (!names.length){ $("imgImportBtn").style.display = "none"; return; }
+  let perm = "prompt";
+  try{ perm = await imgDir.queryPermission({ mode: "readwrite" }); if (perm !== "granted" && byUser) perm = await imgDir.requestPermission({ mode: "readwrite" }); }catch(e){}
+  if (perm !== "granted"){
+    $("imgImportBtn").style.display = ""; $("imgImportBtn").textContent = `届いた画像 ${names.length} 枚を取り込む`;
+    imgStatus(`ほかの画面から画像が ${names.length} 枚届いています。「取り込む」を押すと images フォルダに保存します`);
+    return;
+  }
+  importing = true;
+  try{
+    const changedIdx = new Set();
+    for (const name of names){
+      const blob = await (await fetch(cloudCache.get(name))).blob();
+      const fh = await imgDir.getFileHandle(name, { create: true });
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      const from = `cloud:${name}`, to = `images/${name}`;
+      presets.forEach((p, i) => {
+        if (p.video && p.video.url === from){ p.video.url = to; changedIdx.add(i); }
+        if (p.text && p.text.includes(from)){ p.text = p.text.split(from).join(to); changedIdx.add(i); }
+      });
+      if ($("fUrl").value === from){ $("fUrl").value = to; checkUrl(); }
+      if ($("fText").value.includes(from)) $("fText").value = $("fText").value.split(from).join(to);
+      cloudCache.delete(name);
+      if (client && client.connected) client.publish(`${baseTopic()}/img/${name}`, "", { qos: 1, retain: true });   // サーバーから消す
+    }
+    save(); render();
+    if (shown && changedIdx.has(current)) showPreset(current);   // 表示中の場面も新しい参照で送り直す
+    $("imgImportBtn").style.display = "none";
+    imgStatus(`届いた画像 ${names.length} 枚を images フォルダに取り込みました`);
+  }catch(e){ imgStatus("画像を取り込めませんでした: " + e.message, true); }
+  finally{ importing = false; }
+}
 
 render();
 initFile();
