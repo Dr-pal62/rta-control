@@ -24,6 +24,7 @@
   #text .inline-media img,#text .inline-media video{display:block;max-width:var(--imgw,100%);max-height:calc(45 * var(--vh,1vh) * var(--imgs,1));margin:0 auto;border-radius:6px;background:#000}
   #text .inline-media iframe{display:block;width:var(--imgw,100%);margin:0 auto;aspect-ratio:16/9;border:0;border-radius:6px;background:#000}
   #text .gap{height:.35em}
+  #text .blank{height:calc(1em * var(--lh,1.4))}
   #text .nowrap{white-space:nowrap;display:inline-block;max-width:100%;overflow:hidden;vertical-align:bottom}
   #text{transition:opacity .25s ease}
   #text .ph{height:calc(45 * var(--vh,1vh) * var(--imgs,1));max-width:100%;margin:0 auto}
@@ -214,7 +215,9 @@ const KEEP_BEGIN = /^\s*[\[［【]まとめ[\]］】]\s*$/;               // こ
 const KEEP_END = /^\s*[\[［【][\/／]まとめ[\]］】]\s*$/;           // ここまでは別のページに分けない
 let curNoAuto = false;
 function toUnits(text, video){
-  text = String(text).replace(/[\[［【]改行[\]］】][ \t\u3000]*\r?\n?/g, "\n");   // 【改行】はその位置で改行（すぐ後ろの改行とは二重にしない）
+  text = String(text)
+    .replace(/^[ \t\u3000]*[\[［【]改行[\]］】][ \t\u3000]*$/gm, "\u0003")           // 【改行】だけの行は、1行分の空行
+    .replace(/[\[［【]改行[\]］】][ \t\u3000]*\r?\n?/g, "\n");                     // 行の途中の【改行】はその位置で改行（すぐ後ろの改行とは二重にしない）
   const top = []; let units = top, group = null, last = 0, m; MARK.lastIndex = 0;
   curNoAuto = false;
   const addText = t => {
@@ -223,6 +226,7 @@ function toUnits(text, video){
       if (KEEP_BEGIN.test(line)){ if (!group){ group = { k: "group", units: [] }; top.push(group); units = group.units; } continue; }
       if (KEEP_END.test(line)){ group = null; units = top; continue; }
       if (BREAK.test(line)){ group = null; units = top; top.push({ k: "break" }); continue; }
+      if (line === "\u0003"){ units.push({ k: "blank" }); continue; }
       // 【まとめ】と【/まとめ】が別々の行にあるとき（文字と同じ行に書いた場合も）は、そのあいだをページで分けない。
       // 同じ行の中で閉じているものは、折り返さない印としてそのまま残す
       let txt = line, opens = 0, closes = 0;
@@ -267,6 +271,7 @@ function renderUnits(units, measure){
   for (const u of units){
     if (u.k === "line") buf.push(u.s);
     else if (u.k === "gap"){ flush(); const g = document.createElement("div"); g.className = "gap"; box.appendChild(g); }
+    else if (u.k === "blank"){ flush(); const g = document.createElement("div"); g.className = "blank"; box.appendChild(g); }
     else if (u.k === "media"){
       flush();
       const w = document.createElement("div"); w.className = "inline-media";
@@ -285,7 +290,7 @@ function renderUnits(units, measure){
 // 読める大きさ（pageMinFont）で収まる分量ごとにページに分ける。【改ページ】や --- の行でも区切れる
 function paginateAt(units, fs){
   const el = $("text");
-  const clean = us => { us = us.slice(); while (us.length && us[0].k === "gap") us.shift(); while (us.length && us[us.length - 1].k === "gap") us.pop(); return us; };
+  const clean = us => { us = us.slice(); while (us.length && /gap|blank/.test(us[0].k)) us.shift(); while (us.length && /gap|blank/.test(us[us.length - 1].k)) us.pop(); return us; };
   const fitsAt = us => { renderUnits(us, true); el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1; };
   const pages = []; let cur = [];
   for (const u of units){
