@@ -67,6 +67,8 @@
   .chip.miss{background:#5a4a12;color:#ffe08a}
   #routeMenu{position:fixed;z-index:30;display:none;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;width:340px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.55)}
   #routeMenu button{display:block;width:100%;text-align:left;margin:3px 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  button.sm{padding:2px 12px;font-size:15px;font-weight:700;min-width:36px}
+  .val{min-width:58px;text-align:center;font-weight:700}
   .insert-mark{border:1px dashed var(--acc);color:var(--acc);border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px;text-align:center}
   .ptitle{font-weight:700}
   .ptext{color:var(--mut);font-size:13px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -88,6 +90,11 @@
     <button id="prevBtn">◀ 前</button>
     <button id="hideBtn" class="danger">非表示</button>
     <button id="nextBtn" class="primary">次 ▶</button>
+  </div>
+  <div class="in onair" style="margin-top:6px;font-size:13px">
+    <span class="mut">文字</span><button id="fontDown" type="button" class="sm">−</button><span id="fontVal" class="val">—</span><button id="fontUp" type="button" class="sm">＋</button>
+    <span class="mut" style="margin-left:10px">画像</span><button id="imgDown" type="button" class="sm">−</button><span id="imgVal" class="val">—</span><button id="imgUp" type="button" class="sm">＋</button>
+    <span id="fitInfo" class="mut" style="margin-left:10px"></span>
   </div>
   <div id="log" class="in"></div>
   <div id="remoteEdit" class="in"></div>
@@ -302,12 +309,13 @@ function subscribeTopics(){
   if (!/^[-_A-Za-z0-9]{1,64}$/.test(t)) return;
   const base = baseTopic();
   if (subTopic === base) return;
-  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence", subTopic + "/img/+", subTopic + "/route"]);
+  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence", subTopic + "/img/+", subTopic + "/route", subTopic + "/settings", subTopic + "/ovstat"]);
   subTopic = base; gotScenes = false;
   client.subscribe([base, base + "/scenes"], { qos: 1 });
   client.subscribe(base + "/presence", { qos: 0 });
   client.subscribe(base + "/img/+", { qos: 1 });
   client.subscribe(base + "/route", { qos: 1 });
+  client.subscribe([base + "/settings", base + "/ovstat"], { qos: 1 });
   gotRoute = false;
   setTimeout(() => { if (!gotRoute && subTopic === base && routeText) publishRoute(); }, 2500);
   if (routePending) publishRoute();
@@ -346,6 +354,12 @@ function onMqttMessage(topic, payload){
     } else {
       publishList();   // こちらの方が新しい
     }
+  } else if (topic === subTopic + "/settings"){
+    try{ const d = JSON.parse(text); disp = { fontMax: d.fontMax || null, imageSize: d.imageSize || null }; }catch(e){}
+    showDisp();
+  } else if (topic === subTopic + "/ovstat"){
+    try{ ovstat = JSON.parse(text); }catch(e){}
+    showDisp();
   } else if (topic === subTopic + "/route"){
     gotRoute = true;
     let d; try{ d = JSON.parse(text); }catch(e){ return; }
@@ -1119,6 +1133,43 @@ $("routeFile").onchange = async () => {
 $("routeEditBtn").onclick = () => { $("routeText").value = routeText; $("routeEditor").style.display = "block"; $("routeView").style.display = "none"; $("routeText").focus(); };
 $("routeCancelBtn").onclick = () => { $("routeEditor").style.display = "none"; $("routeView").style.display = ""; };
 $("routeSaveBtn").onclick = () => { setRoute($("routeText").value); $("routeEditor").style.display = "none"; $("routeView").style.display = ""; log("ルート原稿を保存しました"); };
+
+/* ===== 表示設定（文字の上限・画像の大きさ）をOBSに送る ===== */
+const FONT_STEPS = [16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 90, 100];
+let disp = { fontMax: null, imageSize: null }, ovstat = null;
+function showDisp(){
+  const fm = disp.fontMax || (ovstat && ovstat.limit), im = disp.imageSize || (ovstat && ovstat.img);
+  $("fontVal").textContent = fm ? `上限${fm}` : "—";
+  $("imgVal").textContent = im ? `${im}%` : "—";
+  if (ovstat && ovstat.fs){
+    const full = ovstat.fs < (ovstat.limit || 999);
+    $("fitInfo").textContent = `OBSの本文：${Math.round(ovstat.fs)}px` + (full ? "（枠いっぱい。＋しても大きくなりません）" : "");
+  } else $("fitInfo").textContent = "";
+}
+function publishDisp(){
+  if (!client || !client.connected || !subTopic){ log("中継サーバーにつながっていません", true); return; }
+  client.publish(subTopic + "/settings", JSON.stringify(disp), { qos: 1, retain: true });
+  showDisp();
+}
+function stepFont(dir){
+  const cur = disp.fontMax || (ovstat && ovstat.limit) || 72;
+  let next;
+  if (dir > 0) next = FONT_STEPS.find(v => v > cur) || FONT_STEPS[FONT_STEPS.length - 1];
+  else {
+    // 枠いっぱいで上限より小さく表示されているときは、今の実際の大きさから一段下げる
+    const base = ovstat && ovstat.fs && ovstat.fs < cur ? ovstat.fs : cur;
+    next = [...FONT_STEPS].reverse().find(v => v < base) || FONT_STEPS[0];
+  }
+  disp.fontMax = next; publishDisp();
+}
+function stepImg(dir){
+  const cur = disp.imageSize || (ovstat && ovstat.img) || 100;
+  disp.imageSize = Math.max(30, Math.min(100, Math.round(cur / 5) * 5 + dir * 5)); publishDisp();
+}
+$("fontUp").onclick = () => stepFont(1);
+$("fontDown").onclick = () => stepFont(-1);
+$("imgUp").onclick = () => stepImg(1);
+$("imgDown").onclick = () => stepImg(-1);
 
 render();
 initFile();
