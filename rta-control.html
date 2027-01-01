@@ -63,8 +63,8 @@
   .rn{font-weight:800;color:#062421;background:var(--acc);border:0;border-radius:6px;padding:3px 0;font-size:13px;min-height:30px}
   .rn.nolink{color:var(--mut);background:#253040}
   .chip{border-radius:4px;padding:0 4px;margin:0 1px}
-  .chip.hit{background:#1f4d46;color:#c9fff5;border:1px solid var(--acc);cursor:pointer;font-weight:700}
-  .chip.miss{background:#5a4a12;color:#ffe08a}
+  .chip{background:var(--hl,#ffff00);color:var(--hlfg,#000)}
+  .chip.hit{outline:2px solid var(--acc);outline-offset:1px;cursor:pointer;font-weight:700;text-decoration:underline;text-underline-offset:3px}
   #routeMenu{position:fixed;z-index:30;display:none;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;width:340px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.55)}
   #routeMenu button{display:block;width:100%;text-align:left;margin:3px 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   button.sm{padding:2px 12px;font-size:15px;font-weight:700;min-width:36px}
@@ -127,7 +127,7 @@
       </div>
       <div id="routeView"></div>
       <div id="routeEditor" style="display:none">
-        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分が、場面リストのカード（タイトル・略称・別名）と結び付きます。</p>
+        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。</p>
         <textarea id="routeText" style="min-height:340px"></textarea>
         <div class="row" style="margin-top:8px"><button class="primary" id="routeSaveBtn" type="button">保存</button><button id="routeCancelBtn" type="button">キャンセル</button></div>
       </div>
@@ -976,6 +976,14 @@ async function maybeImport(byUser){
 /* ===== ルート原稿 ===== */
 let routeText = LS.get("routeText", ""), routeRev = LS.get("routeRev", 0), routeStep = LS.get("routeStep", -1);
 let gotRoute = false, routePending = false, routeKey = "";
+// Word のマーカー（蛍光ペン）の色。[背景, 文字]
+const HL_COLORS = {
+  yellow: ["#ffff00", "#000"], cyan: ["#00ffff", "#000"], lightGray: ["#c0c0c0", "#000"], green: ["#00ff00", "#000"],
+  magenta: ["#ff00ff", "#000"], red: ["#ff0000", "#fff"], blue: ["#0000ff", "#fff"], darkBlue: ["#000080", "#fff"],
+  darkCyan: ["#008080", "#fff"], darkGreen: ["#008000", "#fff"], darkMagenta: ["#800080", "#fff"], darkRed: ["#800000", "#fff"],
+  darkYellow: ["#808000", "#fff"], darkGray: ["#808080", "#fff"], black: ["#000000", "#fff"], white: ["#ffffff", "#000"],
+  "黄": ["#ffff00", "#000"], "水色": ["#00ffff", "#000"], "灰色": ["#c0c0c0", "#000"], "緑": ["#00ff00", "#000"], "ピンク": ["#ff00ff", "#000"]
+};
 function normKey(s){ return String(s || "").normalize("NFKC").toLowerCase().replace(/[\s'’‘`"“”()（）・.\-_:：]/g, ""); }
 function sceneKeys(p){
   const keys = new Set(), t = p.title || "";
@@ -1024,8 +1032,11 @@ function renderRoute(force){
     let firstHit = null, last = 0, m; const re = /\[\[([^\]]+)\]\]/g;
     while ((m = re.exec(it.src))){
       body.append(it.src.slice(last, m.index));
-      const term = m[1].trim(), idx = matchScenes(term);
+      const [rawTerm, color] = m[1].split("|");
+      const term = rawTerm.trim(), idx = matchScenes(term);
       const sp = document.createElement("span"); sp.textContent = term;
+      const hc = HL_COLORS[(color || "yellow").trim()] || HL_COLORS.yellow;
+      sp.style.setProperty("--hl", hc[0]); sp.style.setProperty("--hlfg", hc[1]);
       if (idx.length){
         sp.className = "chip hit"; sp.title = idx.map(i => `${i + 1}. ${presets[i].title}`).join(" / ");
         sp.onclick = e => pickScene(idx, it.n, e.currentTarget);
@@ -1097,17 +1108,20 @@ async function docxToRoute(file){
   const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const lines = [];
   for (const p of doc.getElementsByTagNameNS(W, "p")){
-    let out = "", buf = "", inMark = false;
+    let out = "", buf = "", inMark = null;
     const flush = () => {
       if (!buf) return;
-      if (inMark && buf.trim()){ const mm = buf.match(/^(\s*)([\s\S]*?)(\s*)$/); out += `${mm[1]}[[${mm[2].replace(/\n/g, " ")}]]${mm[3]}`; }
+      if (inMark && buf.trim()){
+        const mm = buf.match(/^(\s*)([\s\S]*?)(\s*)$/);
+        out += `${mm[1]}[[${mm[2].replace(/\n/g, " ").replace(/[|\]]/g, "")}${inMark === "yellow" ? "" : "|" + inMark}]]${mm[3]}`;
+      }
       else out += buf;
       buf = "";
     };
     for (const r of p.getElementsByTagNameNS(W, "r")){
-      let hl = false;
+      let hl = null;   // マーカーの色（yellow / cyan / lightGray など。なしは null）
       const rPr = r.getElementsByTagNameNS(W, "rPr")[0];
-      if (rPr){ const h = rPr.getElementsByTagNameNS(W, "highlight")[0]; if (h && (h.getAttributeNS(W, "val") || h.getAttribute("w:val")) !== "none") hl = true; }
+      if (rPr){ const h = rPr.getElementsByTagNameNS(W, "highlight")[0]; const v = h && (h.getAttributeNS(W, "val") || h.getAttribute("w:val")); if (v && v !== "none") hl = v; }
       let t = "";
       for (const ch of r.childNodes){
         if (ch.namespaceURI !== W) continue;
@@ -1121,7 +1135,7 @@ async function docxToRoute(file){
     }
     flush(); lines.push(out);
   }
-  return lines.join("\n").replace(/\]\]\[\[/g, "");
+  return lines.join("\n");
 }
 $("routeImportBtn").onclick = () => $("routeFile").click();
 $("routeFile").onchange = async () => {
