@@ -50,6 +50,11 @@
   .preset.remote-editing{outline:2px solid #f0c060}
   .remote-tag{display:inline-block;margin-left:8px;font-size:11px;padding:1px 7px;border-radius:99px;background:#f0c060;color:#2a1f05;font-weight:700;vertical-align:middle}
   #edWarn{display:none;margin:4px 0 8px;padding:6px 10px;border-radius:6px;background:#3a1717;border:1px solid var(--red);color:#ffb0b0;font-size:13px}
+  #imgDrop{margin-top:8px;border:2px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--mut);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #imgDrop.over{border-color:var(--acc);background:#10231f;color:var(--fg)}
+  #imgDrop button{padding:4px 10px;font-size:13px}
+  #imgDropText{flex:1;min-width:200px}
+  #imgPrev{display:none;margin-top:8px;max-width:100%;max-height:140px;border-radius:6px;border:1px solid var(--line);background:#000}
   .insert-mark{border:1px dashed var(--acc);color:var(--acc);border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px;text-align:center}
   .ptitle{font-weight:700}
   .ptext{color:var(--mut);font-size:13px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -120,6 +125,12 @@
       <div><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--fg)"><input type="checkbox" id="fSound" style="width:auto"> 音声あり</label></div>
     </div>
     <div id="fCheck" class="mut" style="margin-top:6px"></div>
+    <img id="imgPrev" alt="">
+    <div id="imgDrop">
+      <span id="imgDropText">画像をここにドロップ、または Ctrl+V で貼り付け → images フォルダに保存して上の欄に入力します</span>
+      <button id="imgPickBtn" type="button">画像を選ぶ</button>
+      <button id="imgDirBtn" type="button">保存先フォルダを設定</button>
+    </div>
     <div class="row" style="margin-top:12px">
       <button class="primary" id="saveSendBtn">保存して表示</button>
       <button id="saveBtn">保存のみ</button>
@@ -204,6 +215,9 @@ function checkUrl(){
   const u = $("fUrl").value.trim(); const id = u && ytId(u);
   $("fCheck").textContent = !u ? "" : id ? `YouTube動画（ID: ${id}）として表示します`
     : isImage(u) ? "画像として表示します（開始・終了・音声の設定は無視されます）" : "動画ファイルとして表示します";
+  const pv = $("imgPrev");
+  if (u && isImage(u)){ pv.onerror = () => { pv.style.display = "none"; }; pv.onload = () => { pv.style.display = "block"; }; pv.src = u; }
+  else { pv.removeAttribute("src"); pv.style.display = "none"; }
 }
 function isImage(url){
   let path = url;
@@ -679,8 +693,84 @@ function showRemote(){
   $("edWarn").style.display = clash ? "block" : "none";
 }
 
+/* ===== 画像を images フォルダに保存して欄に入力 ===== */
+const IMG_OK = "showDirectoryPicker" in window && "indexedDB" in window;
+let imgDir = null;
+function imgStatus(msg, err){ $("imgDropText").textContent = msg; $("imgDropText").style.color = err ? "var(--red)" : ""; }
+function imgReadyText(){ return `画像をここにドロップ、または Ctrl+V で貼り付け → 「${imgDir.name}」フォルダに保存して上の欄に入力します`; }
+async function initImgDir(){
+  if (!IMG_OK){
+    $("imgPickBtn").style.display = "none"; $("imgDirBtn").style.display = "none";
+    imgStatus("この画面では画像の保存はできません（配信するPCの Chrome か Edge で使えます）。画像は配信PCの images フォルダに入れて、欄に images/ファイル名 と入力してください");
+    return;
+  }
+  try{ imgDir = await idb.get("imgDir"); }catch(e){}
+  if (imgDir){ $("imgDirBtn").textContent = "保存先を変更"; imgStatus(imgReadyText()); }
+  else imgStatus("最初に「保存先フォルダを設定」で、overlay.html の隣にある images フォルダを選んでください");
+}
+async function chooseImgDir(){
+  const h = await window.showDirectoryPicker({ id: "rta-images", mode: "readwrite", startIn: "downloads" });
+  if (h.name !== "images" && !confirm(`選んだフォルダは「${h.name}」です。overlay.html の隣の images フォルダでないと、OBSに表示されません。このまま使いますか？`)) return null;
+  imgDir = h; await idb.set("imgDir", h);
+  $("imgDirBtn").textContent = "保存先を変更"; imgStatus(imgReadyText());
+  return h;
+}
+async function getImgDir(){
+  if (!imgDir) return chooseImgDir();
+  let p = await imgDir.queryPermission({ mode: "readwrite" });
+  if (p !== "granted") p = await imgDir.requestPermission({ mode: "readwrite" });
+  if (p !== "granted") throw new Error("フォルダへの書き込みが許可されませんでした");
+  return imgDir;
+}
+function safeName(name, type){
+  const ext = ((name.match(/\.([a-z0-9]+)$/i) || [])[1] || (type.split("/")[1] || "png")).toLowerCase().replace("jpeg", "jpg");
+  let base = name.replace(/\.[^.]*$/, "").normalize("NFKC").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!base || base === "image"){
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    base = `img-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+  }
+  return { base: base.slice(0, 40), ext };
+}
+async function saveImage(file){
+  if (!file || !/^image\//.test(file.type)){ imgStatus("画像ファイルではありません", true); return; }
+  try{
+    const dir = await getImgDir(); if (!dir) return;
+    const { base, ext } = safeName(file.name || "", file.type);
+    let name = `${base}.${ext}`, n = 2;
+    while (true){ try{ await dir.getFileHandle(name); name = `${base}-${n++}.${ext}`; }catch(e){ break; } }
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(file); await w.close();
+    $("fUrl").value = `images/${name}`; checkUrl(); noteActivity();
+    imgStatus(`「${name}」を保存して欄に入力しました。「保存のみ」か「保存して表示」で場面に反映されます`);
+  }catch(e){ if (e.name !== "AbortError") imgStatus("画像を保存できませんでした: " + e.message, true); }
+}
+$("imgDirBtn").onclick = () => chooseImgDir().catch(e => { if (e.name !== "AbortError") imgStatus("フォルダを設定できませんでした: " + e.message, true); });
+$("imgPickBtn").onclick = async () => {
+  try{
+    const [h] = await window.showOpenFilePicker({ types: [{ description: "画像", accept: { "image/*": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"] } }] });
+    await saveImage(await h.getFile());
+  }catch(e){ if (e.name !== "AbortError") imgStatus("画像を選べませんでした: " + e.message, true); }
+};
+const dz = $("imgDrop");
+["dragenter", "dragover"].forEach(ev => $("editor").addEventListener(ev, e => {
+  if (!IMG_OK || dragFrom >= 0 || !e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault(); dz.classList.add("over");
+}));
+["dragleave", "drop"].forEach(ev => $("editor").addEventListener(ev, e => { if (ev === "dragleave" && $("editor").contains(e.relatedTarget)) return; dz.classList.remove("over"); }));
+$("editor").addEventListener("drop", e => {
+  if (!IMG_OK || !e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault(); saveImage(e.dataTransfer.files[0]);
+});
+document.addEventListener("paste", e => {
+  if (!IMG_OK) return;
+  const item = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === "file" && /^image\//.test(i.type));
+  if (!item) return;
+  e.preventDefault(); saveImage(item.getAsFile());
+});
+
 render();
 initFile();
+initImgDir();
 if ($("topic").value) ensureClient().catch(e => log("中継サーバーに接続できません: " + e.message, true));
 </script>
 </body>
