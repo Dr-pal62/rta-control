@@ -125,6 +125,8 @@
       <div class="row" style="margin:8px 0">
         <button id="pvLive" type="button" class="primary">OBSと同じ</button>
         <button id="pvDraft" type="button">編集中の内容</button>
+        <span style="margin-left:8px" class="mut">プレビューのページ</span>
+        <button id="pvPrev" type="button" class="sm">◀</button><span id="pvPage" class="val">—</span><button id="pvNext" type="button" class="sm">▶</button>
         <span id="pvNote" class="mut"></span>
       </div>
       <div id="pvWrap"><iframe id="pvFrame" title="OBSプレビュー" allow="autoplay"></iframe></div>
@@ -1249,15 +1251,18 @@ function pvOnForm(){ if (pvMode !== "draft") return; clearTimeout(pvTimer); pvTi
 function pvSetMode(m){
   pvMode = m;
   $("pvLive").className = m === "live" ? "primary" : ""; $("pvDraft").className = m === "draft" ? "primary" : "";
-  $("pvNote").textContent = m === "live" ? "今OBSに出ている内容です（ページもOBSに合わせて進みます）" : "下の編集フォームの内容を、送らずに確認できます（OBSには出ません）";
+  $("pvNote").textContent = m === "live" ? "今OBSに出ている内容です（ページもOBSに合わせて進みます。プレビューの ◀▶ はOBSを動かしません）" : "下の編集フォームの内容を、送らずに確認できます（OBSには出ません）";
   if (m === "draft") sendDraft(); else pvPost({ type: "rta-live" });
 }
 $("pvLive").onclick = () => pvSetMode("live");
+$("pvPrev").onclick = () => pvPost({ type: "rta-page", dir: -1 });
+$("pvNext").onclick = () => pvPost({ type: "rta-page", dir: 1 });
 $("pvDraft").onclick = () => pvSetMode("draft");
 $("pvFrame").onload = () => { if (pvMode === "draft") setTimeout(sendDraft, 500); };
 ["input", "change"].forEach(ev => $("editor").addEventListener(ev, pvOnForm));
 window.addEventListener("message", e => {
   const d = e.data;
+  if (d && d.type === "rta-preview-stat") $("pvPage").textContent = d.pages > 1 ? `${d.page} / ${d.pages}` : "1 / 1";
   if (d && d.type === "rta-preview-stat" && pvMode === "draft")
     $("pvNote").textContent = `編集中の内容：本文 ${Math.round(d.fs)}px` + (d.pages > 1 ? `・${d.pages}ページ（今 ${d.page}ページ目）` : "") + "（OBSには出ません）";
 });

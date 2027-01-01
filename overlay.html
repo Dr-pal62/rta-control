@@ -339,6 +339,7 @@ window.addEventListener("message", e => {
   const d = e.data; if (!PREVIEW || !d || typeof d !== "object") return;
   if (d.type === "rta-draft"){ followObs = false; apply(d.state); }
   else if (d.type === "rta-live"){ followObs = true; if (lastLive) apply(lastLive); else apply({ show: false }); }
+  else if (d.type === "rta-page" && pages.length > 1) showPage(pageIdx + (d.dir > 0 ? 1 : -1), true);   // プレビューだけページを送る
 });
 window.addEventListener("resize", fitText);
 
