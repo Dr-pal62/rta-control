@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>RTA解説パネル（OBS用オーバーレイ）</title>
+<style>
+  :root { --accent:#5ad1c4; --panel-bg:rgba(10,14,22,.85); --fs:26px; }
+  html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
+    font-family:"BIZ UDPGothic","Noto Sans JP","Yu Gothic UI","Meiryo",sans-serif;color:#f4f6fa;}
+  #panel{position:absolute;inset:0;box-sizing:border-box;padding:10px 14px;display:flex;flex-direction:column;gap:6px;
+    background:var(--panel-bg);border-left:5px solid var(--accent);border-radius:10px;
+    opacity:0;transform:translateY(10px);transition:opacity .35s ease,transform .35s ease;}
+  #panel.show{opacity:1;transform:none;}
+  #panel.text-top #media{order:3}
+  #title{flex:none;font-size:calc(var(--fs) * 1.1);font-weight:800;color:var(--accent);line-height:1.3;
+    text-shadow:0 2px 4px rgba(0,0,0,.6);}
+  #title:empty{display:none}
+  #media{flex:none;width:var(--imgw,100%);margin:0 auto;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;}
+  #media:empty{display:none}
+  #media iframe,#media video,#media img{width:100%;height:100%;border:0;display:block;object-fit:contain;background:#000}
+  #text{flex:1 1 auto;min-height:0;font-size:var(--fs);line-height:var(--lh,1.4);white-space:pre-wrap;overflow:hidden;
+    word-break:break-word;text-shadow:0 2px 4px rgba(0,0,0,.6);}
+  #text .inline-media{margin:.35em 0;white-space:normal}
+  #text .inline-media img,#text .inline-media video{display:block;max-width:var(--imgw,100%);max-height:calc(45vh * var(--imgs,1));margin:0 auto;border-radius:6px;background:#000}
+  #text .inline-media iframe{display:block;width:var(--imgw,100%);margin:0 auto;aspect-ratio:16/9;border:0;border-radius:6px;background:#000}
+  #text .gap{height:.35em}
+  #text{transition:opacity .25s ease}
+  #text .ph{height:calc(45vh * var(--imgs,1))}
+  #pager{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:16px;font-weight:800;color:var(--accent);line-height:1}
+  #pager .dots{display:flex;gap:6px}
+  #pager .dots i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.3)}
+  #pager .dots i.on{background:var(--accent)}
+  #title{white-space:nowrap;overflow:hidden}
+  #title.wrap{white-space:normal}
+  #status{position:absolute;right:8px;bottom:6px;z-index:9;display:none;font:12px monospace;color:#fff;
+    background:rgba(0,0,0,.65);padding:2px 6px;border-radius:4px}
+  body.debug #status{display:block}
+</style>
+</head>
+<body>
+<div id="panel"><div id="title"></div><div id="media"></div><div id="text"></div><div id="pager" style="display:none"></div></div>
+<div id="status">starting…</div>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+<script>
+/* ===== 設定（メモ帳で書き換えてOK） =====
+   topic は操作画面（control.html）の「接続設定」と同じ文字列にしてください。
+   URL指定で読み込む場合は ?topic=xxx&fs=30 のように上書きもできます。 */
+const CONFIG = {
+  topic: "ここにトピック名",
+  broker: "wss://broker.hivemq.com:8884/mqtt",  // 中継サーバー（通常は変更不要）
+  fontSize: 26,          // 解説テキストの基本サイズ(px)。入りきらない時は自動で縮みます
+  imageSize: 100,        // 画像・動画の大きさ（パネル幅に対する%）。小さくしたいときは 70 など
+  paging: true,          // 長い説明を、読める大きさで収まる分量ごとにページに分ける
+  pageMinFont: 30,       // この大きさ(px)より小さくなるならページを分ける
+  pageSeconds: 8,        // 何秒ごとに次のページへ送るか（最後まで行ったら1ページ目に戻る）。0 なら自動で送らない
+  lineHeight: 1.4,       // 行間（小さいほど詰まって、文字を大きくできる）
+  autoGrow: true,        // true: 枠に収まる最大の大きさまで文字を大きくする（false なら fontSize が最大）
+  maxFontSize: 72,       // autoGrow のときの上限(px)
+  accent: "#5ad1c4",     // 見出し・左ラインの色
+  panelOpacity: 0.85,    // 背景の濃さ 0〜1
+  layout: "video-top",   // "video-top"（動画が上）/ "text-top"（テキストが上）
+  debug: false           // true にすると右下に接続状態を表示
+};
+/* ======================================= */
+
+const q = new URLSearchParams(location.search);
+const PREVIEW = q.get("preview") === "1";   // 操作画面の中のプレビューとして動いているとき
+let followObs = true, lastLive = null;      // プレビュー：OBSと同じ内容を出すか（false なら編集中の内容）
+if (q.get("topic")) CONFIG.topic = q.get("topic");
+if (q.get("broker")) CONFIG.broker = q.get("broker");
+if (q.get("fs")) CONFIG.fontSize = +q.get("fs") || CONFIG.fontSize;
+if (q.get("accent")) CONFIG.accent = /^[0-9a-f]{3,8}$/i.test(q.get("accent")) ? "#" + q.get("accent") : q.get("accent");
+if (q.get("opacity")) CONFIG.panelOpacity = +q.get("opacity");
+if (q.get("layout")) CONFIG.layout = q.get("layout");
+if (q.get("img")) CONFIG.imageSize = +q.get("img") || CONFIG.imageSize;
+if (q.get("debug")) CONFIG.debug = q.get("debug") !== "0";
+
+const $ = id => document.getElementById(id);
+const root = document.documentElement.style;
+root.setProperty("--accent", CONFIG.accent);
+root.setProperty("--fs", CONFIG.fontSize + "px");
+root.setProperty("--lh", CONFIG.lineHeight);
+root.setProperty("--imgw", CONFIG.imageSize + "%");
+root.setProperty("--imgs", CONFIG.imageSize / 100);
+root.setProperty("--panel-bg", `rgba(10,14,22,${CONFIG.panelOpacity})`);
+if (CONFIG.layout === "text-top") $("panel").classList.add("text-top");
+if (CONFIG.debug) document.body.classList.add("debug");
+const setStatus = s => { $("status").textContent = s; };
+
+function parseTime(s){
+  s = String(s || "").trim(); if (!s) return 0;
+  if (/^\d+(\.\d+)?$/.test(s)) return +s;
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  return m ? (+(m[1]||0))*3600 + (+(m[2]||0))*60 + (+(m[3]||0)) : 0;
+}
+function ytId(url){
+  try{
+    const u = new URL(url); const h = u.hostname.replace(/^(www|m)\./, "");
+    if (h === "youtu.be") return u.pathname.slice(1).split("/")[0] || null;
+    if (h.endsWith("youtube.com") || h === "youtube-nocookie.com"){
+      if (u.searchParams.get("v")) return u.searchParams.get("v");
+      const m = u.pathname.match(/\/(embed|shorts|live)\/([^/?]+)/); if (m) return m[2];
+    }
+  }catch(e){}
+  return null;
+}
+function ytT(url){ try{ const u = new URL(url); return parseTime(u.searchParams.get("t") || u.searchParams.get("start")); }catch(e){ return 0; } }
+
+function isImage(url){
+  let path = url;
+  try{ path = new URL(url, location.href).pathname; }catch(e){}
+  return /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(path);
+}
+
+// スマホなどから中継サーバー経由で届いた画像（cloud:ファイル名 で参照）
+const cloudImgs = new Map(), pendingImgs = {};
+function gotCloudImg(name, data){
+  if (!data) return;                       // 取り込み済みで消された場合も、表示中の分は残す
+  cloudImgs.set(name, data);
+  (pendingImgs[name] || []).forEach(img => { img.src = data; });
+  delete pendingImgs[name];
+}
+
+let mediaKey = "";
+function renderMedia(v){
+  const box = $("media");
+  const key = v && v.url ? JSON.stringify(v) : "";
+  if (key === mediaKey) return;
+  mediaKey = key; box.innerHTML = "";
+  if (!key) return;
+  box.appendChild(makeMedia(v));
+}
+function makeMedia(v){
+  const start = Math.floor(+v.start || 0) || ytT(v.url);
+  const end = Math.floor(+v.end || 0);
+  const id = ytId(v.url);
+  if (id){
+    const p = new URLSearchParams({autoplay:1, mute:(v.sound && !PREVIEW)?0:1, controls:0, rel:0, playsinline:1,
+      loop:1, playlist:id, iv_load_policy:3, disablekb:1});
+    if (start) p.set("start", start);
+    if (end) p.set("end", end);
+    const f = document.createElement("iframe");
+    f.src = `https://www.youtube.com/embed/${id}?${p}`;
+    f.allow = "autoplay; encrypted-media";
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    return f;
+  } else if (isImage(v.url)){
+    const img = document.createElement("img");
+    img.alt = "";
+    if (/^cloud:/.test(v.url)){
+      const name = v.url.slice(6);
+      if (cloudImgs.has(name)) img.src = cloudImgs.get(name);
+      else (pendingImgs[name] = pendingImgs[name] || []).push(img);
+    } else img.src = v.url;
+    img.addEventListener("load", () => requestAnimationFrame(fitText));
+    return img;
+  } else {
+    const el = document.createElement("video");
+    el.src = v.url; el.autoplay = true; el.muted = !v.sound || PREVIEW; el.playsInline = true;
+    const restart = () => { el.currentTime = start; el.play().catch(()=>{}); };
+    el.addEventListener("loadedmetadata", restart);
+    el.addEventListener("ended", restart);
+    el.addEventListener("timeupdate", () => { if (end && el.currentTime >= end) restart(); });
+    el.addEventListener("loadeddata", () => requestAnimationFrame(fitText));
+    return el;
+  }
+}
+
+// 解説テキスト中の [画像] の位置に画像・動画を入れる。[画像:images/xx.png] で別の画像も入れられる
+const MARK = /[\[［【](?:画像|img)(?:[:：]([^\]］】\n]+))?[\]］】]/gi;   // [画像] 【画像】 ［画像］ のどれでもよい
+function hasMark(text){ MARK.lastIndex = 0; return MARK.test(text); }
+// 解説テキストを「行・すき間・画像・改ページ」の並びにする
+const BREAK = /^\s*(?:-{3,}|[\[［【]改ページ[\]］】])\s*$/;
+function toUnits(text, video){
+  const units = []; let last = 0, m; MARK.lastIndex = 0;
+  const addText = t => {
+    for (const line of t.split("\n")){
+      const prev = units[units.length - 1];
+      if (BREAK.test(line)) units.push({ k: "break" });
+      else if (!line.trim()){ if (prev && prev.k === "line") units.push({ k: "gap" }); }   // 空行は小さなすき間に
+      else units.push({ k: "line", s: line });
+    }
+  };
+  while ((m = MARK.exec(text))){
+    addText(text.slice(last, m.index).replace(/\n$/, ""));
+    const v = m[1] ? { url: m[1].trim() } : video;
+    if (v && v.url) units.push({ k: "media", v });
+    last = m.index + m[0].length;
+    if (text[last] === "\n") last++;
+  }
+  addText(text.slice(last));
+  return units;
+}
+function renderUnits(units, measure){
+  const box = $("text"); box.textContent = "";
+  let buf = [];
+  const flush = () => { if (buf.length){ box.appendChild(document.createTextNode(buf.join("\n"))); buf = []; } };
+  for (const u of units){
+    if (u.k === "line") buf.push(u.s);
+    else if (u.k === "gap"){ flush(); const g = document.createElement("div"); g.className = "gap"; box.appendChild(g); }
+    else if (u.k === "media"){
+      flush();
+      const w = document.createElement("div"); w.className = "inline-media";
+      if (measure){ const ph = document.createElement("div"); ph.className = "ph"; w.appendChild(ph); }   // 測るときは画像の最大の高さで場所を取る
+      else w.appendChild(makeMedia(u.v));
+      box.appendChild(w);
+    }
+  }
+  flush();
+}
+// 読める大きさ（pageMinFont）で収まる分量ごとにページに分ける。【改ページ】や --- の行でも区切れる
+function paginateAt(units, fs){
+  const el = $("text");
+  const clean = us => { us = us.slice(); while (us.length && us[0].k === "gap") us.shift(); while (us.length && us[us.length - 1].k === "gap") us.pop(); return us; };
+  const fitsAt = us => { renderUnits(us, true); el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1; };
+  const pages = []; let cur = [];
+  for (const u of units){
+    if (u.k === "break"){ if (clean(cur).length) pages.push(clean(cur)); cur = []; continue; }
+    if (CONFIG.paging && u.k !== "gap" && clean(cur).length && !fitsAt(clean([...cur, u]))){
+      // なるべく段落の切れ目（空行）で区切る。切れ目が前半すぎるときはその場で区切る
+      const g = cur.map(x => x.k).lastIndexOf("gap");
+      if (g > cur.length / 2){ pages.push(clean(cur.slice(0, g))); cur = cur.slice(g + 1); cur.push(u); }
+      else { pages.push(clean(cur)); cur = [u]; }
+    }
+    else cur.push(u);
+  }
+  if (clean(cur).length) pages.push(clean(cur));
+  return pages.length ? pages : [[]];
+}
+function paginate(units){
+  const cap = CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize;
+  const minFs = Math.min(CONFIG.pageMinFont, cap);
+  let best = paginateAt(units, minFs);
+  if (!CONFIG.paging || best.length <= 1) return best;
+  // 同じページ数のまま、できるだけ大きな文字で収まる分け方を探す
+  let lo = minFs, hi = cap + 1;
+  while (hi - lo > 1){ const mid = (lo + hi) >> 1; const p = paginateAt(units, mid); if (p.length <= best.length){ lo = mid; best = p; } else hi = mid; }
+  return best;
+}
+let curUnits = [], pages = [[]], pageIdx = 0, pageTimer = 0;
+function showPage(i, fade){
+  clearTimeout(pageTimer);
+  pageIdx = ((i % pages.length) + pages.length) % pages.length;
+  const draw = () => { renderUnits(pages[pageIdx], false); updatePager(); fitText(); $("text").style.opacity = 1; schedulePage(); };
+  if (fade){ $("text").style.opacity = 0; setTimeout(draw, 250); } else draw();
+}
+function schedulePage(){
+  clearTimeout(pageTimer);
+  if (PREVIEW && followObs) return;   // OBSと同じ表示のときは、OBSのページに合わせて動く
+  if (pages.length > 1 && CONFIG.pageSeconds > 0 && $("panel").classList.contains("show"))
+    pageTimer = setTimeout(() => showPage(pageIdx + 1, true), CONFIG.pageSeconds * 1000);   // 最後まで行ったら1ページ目に戻る
+}
+function updatePager(){
+  const p = $("pager");
+  if (pages.length <= 1){ p.style.display = "none"; return; }
+  p.style.display = "";
+  p.innerHTML = "";
+  const dots = document.createElement("span"); dots.className = "dots";
+  pages.forEach((_, i) => { const d = document.createElement("i"); if (i === pageIdx) d.className = "on"; dots.appendChild(d); });
+  const num = document.createElement("span"); num.className = "num"; num.textContent = `${pageIdx + 1} / ${pages.length}`;
+  p.append(dots, num);
+}
+function layoutText(keepPage){
+  fitTitle();
+  pages = paginate(curUnits);
+  showPage(keepPage ? Math.min(pageIdx, pages.length - 1) : 0, false);
+}
+
+// タイトルはなるべく1行に収める（基本サイズの6割まで縮めても入らなければ折り返す）
+function fitTitle(){
+  const el = $("title"), base = CONFIG.fontSize * 1.1;
+  el.classList.remove("wrap");
+  let fs = base; el.style.fontSize = fs + "px";
+  while (el.scrollWidth > el.clientWidth + 1 && fs > base * 0.6){ fs -= 1; el.style.fontSize = fs + "px"; }
+  if (el.scrollWidth > el.clientWidth + 1){ el.style.fontSize = base * 0.8 + "px"; el.classList.add("wrap"); }
+}
+window.addEventListener("resize", () => { if ($("panel").classList.contains("show")) layoutText(true); });
+// 解説テキストを枠に収まる最大の文字サイズにする（autoGrow: false なら fontSize を上限に縮めるだけ）
+function fitText(){
+  const el = $("text");
+  const fits = fs => { el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1; };
+  let lo = 12, hi = CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize;
+  if (!fits(hi)){
+    while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
+    fits(lo);
+  }
+  reportFit();
+}
+// 今の文字サイズなどを操作画面に知らせる
+let ovClient = null, reportTimer = 0;
+function reportFit(){
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => {
+    if (PREVIEW){ try{ parent.postMessage({ type: "rta-preview-stat", fs: parseFloat($("text").style.fontSize) || 0, page: pageIdx + 1, pages: pages.length }, "*"); }catch(e){} return; }
+    if (!ovClient || !ovClient.connected || !$("panel").classList.contains("show")) return;
+    ovClient.publish(MQTT_TOPIC + "/ovstat", JSON.stringify({
+      fs: parseFloat($("text").style.fontSize) || 0, limit: CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize, img: CONFIG.imageSize,
+      page: pageIdx + 1, pages: pages.length, pageSec: CONFIG.pageSeconds, w: innerWidth, h: innerHeight,
+      cfg: CFG_KEYS.reduce((o, k) => (o[k] = CONFIG[k], o), {})
+    }), { qos: 0, retain: true });
+  }, 300);
+}
+// 操作画面からの表示設定（文字の上限・画像の大きさ）
+function applySettings(text){
+  let d; try{ d = JSON.parse(text); }catch(e){ return; }
+  if (!d) return;
+  if (d.fontMax){ CONFIG.maxFontSize = +d.fontMax; CONFIG.autoGrow = true; }
+  if (d.imageSize){ CONFIG.imageSize = +d.imageSize; root.setProperty("--imgw", CONFIG.imageSize + "%"); root.setProperty("--imgs", CONFIG.imageSize / 100); }
+  if (d.pageSec !== undefined && d.pageSec !== null) CONFIG.pageSeconds = +d.pageSec;
+  if ($("panel").classList.contains("show")) layoutText(true);
+}
+function applyCmd(text){
+  let d; try{ d = JSON.parse(text); }catch(e){ return; }
+  if (PREVIEW) return;
+  if (d && d.page && pages.length > 1) showPage(pageIdx + (d.page > 0 ? 1 : -1), true);
+}
+// プレビュー：OBS側の overlay.html の設定を引き継ぎ、OBSで今出ているページに合わせる
+const CFG_KEYS = ["fontSize", "maxFontSize", "autoGrow", "imageSize", "paging", "pageMinFont", "pageSeconds", "lineHeight", "accent", "panelOpacity", "layout"];
+let cfgKey = "";
+function adoptConfig(cfg){
+  const k = JSON.stringify(cfg); if (!cfg || k === cfgKey) return false; cfgKey = k;
+  Object.assign(CONFIG, cfg);
+  root.setProperty("--accent", CONFIG.accent); root.setProperty("--fs", CONFIG.fontSize + "px");
+  root.setProperty("--panel-bg", `rgba(10,14,22,${CONFIG.panelOpacity})`); root.setProperty("--lh", CONFIG.lineHeight);
+  root.setProperty("--imgw", CONFIG.imageSize + "%"); root.setProperty("--imgs", CONFIG.imageSize / 100);
+  $("panel").classList.toggle("text-top", CONFIG.layout === "text-top");
+  if ($("panel").classList.contains("show")) layoutText(true);
+  return true;
+}
+function followObsPage(text){
+  if (!PREVIEW) return;
+  let d; try{ d = JSON.parse(text); }catch(e){ return; }
+  if (d && d.cfg) adoptConfig(d.cfg);
+  if (!followObs) return;
+  if (d && d.pages > 1 && pages.length === d.pages && d.page - 1 !== pageIdx) showPage(d.page - 1, true);
+}
+// プレビュー：操作画面から「編集中の内容」「OBSと同じ」の切り替え
+window.addEventListener("message", e => {
+  const d = e.data; if (!PREVIEW || !d || typeof d !== "object") return;
+  if (d.type === "rta-draft"){ followObs = false; apply(d.state); }
+  else if (d.type === "rta-live"){ followObs = true; if (lastLive) apply(lastLive); else apply({ show: false }); }
+});
+window.addEventListener("resize", fitText);
+
+let swapToken = 0;
+function apply(s){
+  if (!s || typeof s !== "object") return;
+  const panel = $("panel"); const tok = ++swapToken;
+  const set = () => {
+    if (tok !== swapToken) return;
+    if (!s.show){ clearTimeout(pageTimer); renderMedia(null); return; }
+    $("title").textContent = s.title || "";
+    const text = s.text || "", mk = hasMark(text);
+    renderMedia(mk ? null : (s.video || null));
+    curUnits = toUnits(text, mk ? (s.video || null) : null);
+    panel.classList.add("show");
+    layoutText(false);
+  };
+  if (panel.classList.contains("show")){ panel.classList.remove("show"); setTimeout(set, 350); }
+  else set();
+}
+
+let lastId = "";
+function handleText(text){
+  if (!text) return;                       // 空のメッセージ（リセット）は無視
+  let st;
+  try{ st = JSON.parse(text); }catch(e){ setStatus("読めないメッセージを無視しました"); return; }
+  if (st.id && st.id === lastId) return;   // 再接続時の同じメッセージは無視
+  lastId = st.id || "";
+  lastLive = st;
+  if (PREVIEW && !followObs) return;
+  apply(st);
+  setStatus("受信 " + new Date().toLocaleTimeString());
+}
+
+const MQTT_TOPIC = "rta-panel/v1/" + CONFIG.topic;
+function connect(){
+  if (!window.mqtt){
+    document.body.classList.add("debug");
+    setStatus("通信ライブラリを読み込めませんでした。ネット接続を確認して再読み込みしてください");
+    return;
+  }
+  const client = mqtt.connect(CONFIG.broker, {
+    clientId: (PREVIEW ? "rta_pv_" : "rta_ov_") + Math.random().toString(36).slice(2, 10),
+    reconnectPeriod: 3000, connectTimeout: 10000, clean: true
+  });
+  ovClient = client;
+  client.on("connect", () => { setStatus("接続中（待機）"); client.subscribe([MQTT_TOPIC, MQTT_TOPIC + "/img/+", MQTT_TOPIC + "/settings"], { qos: 1 }); client.subscribe(MQTT_TOPIC + "/cmd", { qos: 0 }); if (PREVIEW) client.subscribe(MQTT_TOPIC + "/ovstat", { qos: 0 }); });
+  client.on("reconnect", () => setStatus("再接続中…"));
+  client.on("offline", () => setStatus("オフライン（再接続を待っています）"));
+  client.on("error", e => setStatus("エラー: " + e.message));
+  client.on("message", (t, payload) => {
+    if (t.startsWith(MQTT_TOPIC + "/img/")) gotCloudImg(t.slice(MQTT_TOPIC.length + 5), payload.toString());
+    else if (t === MQTT_TOPIC + "/settings") applySettings(payload.toString());
+    else if (t === MQTT_TOPIC + "/cmd") applyCmd(payload.toString());
+    else if (t === MQTT_TOPIC + "/ovstat") followObsPage(payload.toString());
+    else if (t === MQTT_TOPIC) handleText(payload.toString());
+  });
+}
+
+if (!CONFIG.topic || CONFIG.topic === "ここにトピック名"){
+  document.body.classList.add("debug");
+  setStatus("overlay.html の topic を設定してください");
+} else {
+  connect();
+}
+</script>
+</body>
+</html>

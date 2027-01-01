@@ -69,6 +69,8 @@
   #routeMenu button{display:block;width:100%;text-align:left;margin:3px 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   button.sm{padding:2px 12px;font-size:15px;font-weight:700;min-width:36px}
   .val{min-width:58px;text-align:center;font-weight:700}
+  #pvWrap{position:relative;overflow:hidden;margin:0 auto;border:1px solid var(--line);border-radius:8px;background:repeating-conic-gradient(#1b232e 0 25%,#141a22 0 50%) 0 0/18px 18px}
+  #pvFrame{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:transparent}
   .insert-mark{border:1px dashed var(--acc);color:var(--acc);border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px;text-align:center}
   .ptitle{font-weight:700}
   .ptext{color:var(--mut);font-size:13px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -114,6 +116,18 @@
       <div class="row"><button id="exportBtn">場面リストを書き出し (.json)</button><button id="importBtn">場面リストを読み込み</button>
         <input type="file" id="importFile" accept=".json,application/json" hidden></div>
       <p class="mut">同じトピック名を入れた操作画面どうしは、場面リストが自動で同期されます。書き出しはバックアップ用です。</p>
+    </details>
+  </div>
+
+  <div class="card" id="pvCard">
+    <details id="pvBox" open>
+      <summary style="font-weight:700">OBSプレビュー <span id="pvInfo" class="mut" style="font-weight:400"></span></summary>
+      <div class="row" style="margin:8px 0">
+        <button id="pvLive" type="button" class="primary">OBSと同じ</button>
+        <button id="pvDraft" type="button">編集中の内容</button>
+        <span id="pvNote" class="mut"></span>
+      </div>
+      <div id="pvWrap"><iframe id="pvFrame" title="OBSプレビュー" allow="autoplay"></iframe></div>
     </details>
   </div>
 
@@ -211,7 +225,7 @@ const DEFAULT_BROKER = "wss://broker.hivemq.com:8884/mqtt";
 if (!$("topic").value) $("setup").open = true;
 $("topic").addEventListener("change", () => LS.set("topic", $("topic").value.trim()));
 $("server").addEventListener("change", () => { LS.set("broker", $("server").value.trim()); resetClient(); });
-$("topic").addEventListener("change", () => { ensureClient().then(subscribeTopics).catch(() => {}); });
+$("topic").addEventListener("change", () => { ensureClient().then(subscribeTopics).catch(() => {}); if (typeof pvSetSrc === "function") pvSetSrc(); });
 
 function log(s, err){ $("log").textContent = s; $("log").style.color = err ? "var(--red)" : ""; }
 
@@ -257,6 +271,7 @@ function fillForm(p){
   $("fEnd").value = v ? fmtTime(v.end) : "";
   $("fSound").checked = !!(v && v.sound);
   checkUrl();
+  if (typeof pvOnForm === "function") pvOnForm();
 }
 function checkUrl(){
   const u = $("fUrl").value.trim(); const id = u && ytId(u);
@@ -361,6 +376,7 @@ function onMqttMessage(topic, payload){
     showDisp();
   } else if (topic === subTopic + "/ovstat"){
     try{ ovstat = JSON.parse(text); }catch(e){}
+    if (ovstat && ovstat.w && ovstat.h && (ovstat.w !== pvSize.w || ovstat.h !== pvSize.h)){ pvSize = { w: ovstat.w, h: ovstat.h }; LS.set("pvSize", pvSize); pvLayout(); }
     showDisp();
   } else if (topic === subTopic + "/route"){
     gotRoute = true;
@@ -1204,6 +1220,49 @@ $("fontUp").onclick = () => stepFont(1);
 $("fontDown").onclick = () => stepFont(-1);
 $("imgUp").onclick = () => stepImg(1);
 $("imgDown").onclick = () => stepImg(-1);
+
+/* ===== OBSプレビュー：overlay.html をOBSと同じ大きさで中に表示する ===== */
+let pvMode = "live", pvSize = LS.get("pvSize", { w: 420, h: 620 }), pvSrcKey = "", pvTimer = 0;
+function pvPost(msg){ try{ $("pvFrame").contentWindow.postMessage(msg, "*"); }catch(e){} }
+function pvSetSrc(){
+  const t = $("topic").value.trim();
+  if (!t){ $("pvNote").textContent = "接続設定でトピック名を入れると表示されます"; return; }
+  if (t === pvSrcKey) return; pvSrcKey = t;
+  const u = new URL("overlay.html", location.href);
+  u.searchParams.set("topic", t); u.searchParams.set("preview", "1");
+  $("pvFrame").src = u.href;
+}
+function pvLayout(){
+  const f = $("pvFrame"), wrap = $("pvWrap");
+  const avail = Math.max(200, $("pvCard").clientWidth - 32);
+  const sc = Math.min(1, avail / pvSize.w, 560 / pvSize.h);
+  f.style.width = pvSize.w + "px"; f.style.height = pvSize.h + "px"; f.style.transform = `scale(${sc})`;
+  wrap.style.width = Math.round(pvSize.w * sc) + "px"; wrap.style.height = Math.round(pvSize.h * sc) + "px";
+  $("pvInfo").textContent = `（OBSの枠 ${pvSize.w}×${pvSize.h}px を ${Math.round(sc * 100)}% で表示）`;
+}
+function sendDraft(){
+  if (pvMode !== "draft") return;
+  let p; try{ p = readForm(); }catch(e){ return; }
+  pvPost({ type: "rta-draft", state: { show: true, title: p.title, text: p.text, video: p.video } });
+}
+function pvOnForm(){ if (pvMode !== "draft") return; clearTimeout(pvTimer); pvTimer = setTimeout(sendDraft, 300); }
+function pvSetMode(m){
+  pvMode = m;
+  $("pvLive").className = m === "live" ? "primary" : ""; $("pvDraft").className = m === "draft" ? "primary" : "";
+  $("pvNote").textContent = m === "live" ? "今OBSに出ている内容です（ページもOBSに合わせて進みます）" : "下の編集フォームの内容を、送らずに確認できます（OBSには出ません）";
+  if (m === "draft") sendDraft(); else pvPost({ type: "rta-live" });
+}
+$("pvLive").onclick = () => pvSetMode("live");
+$("pvDraft").onclick = () => pvSetMode("draft");
+$("pvFrame").onload = () => { if (pvMode === "draft") setTimeout(sendDraft, 500); };
+["input", "change"].forEach(ev => $("editor").addEventListener(ev, pvOnForm));
+window.addEventListener("message", e => {
+  const d = e.data;
+  if (d && d.type === "rta-preview-stat" && pvMode === "draft")
+    $("pvNote").textContent = `編集中の内容：本文 ${Math.round(d.fs)}px` + (d.pages > 1 ? `・${d.pages}ページ（今 ${d.page}ページ目）` : "") + "（OBSには出ません）";
+});
+window.addEventListener("resize", pvLayout);
+pvLayout(); pvSetSrc(); pvSetMode("live");
 
 render();
 initFile();
