@@ -24,7 +24,7 @@
   #text .inline-media img,#text .inline-media video{display:block;max-width:var(--imgw,100%);max-height:calc(45 * var(--vh,1vh) * var(--imgs,1));margin:0 auto;border-radius:6px;background:#000}
   #text .inline-media iframe{display:block;width:var(--imgw,100%);margin:0 auto;aspect-ratio:16/9;border:0;border-radius:6px;background:#000}
   #text .gap{height:.35em}
-  #text .nowrap{white-space:nowrap}
+  #text .nowrap{white-space:nowrap;display:inline-block;max-width:100%;overflow:hidden;vertical-align:bottom}
   #text{transition:opacity .25s ease}
   #text .ph{height:calc(45 * var(--vh,1vh) * var(--imgs,1));max-width:100%;margin:0 auto}
   #pager{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:16px;font-weight:800;color:var(--accent);line-height:1}
@@ -373,11 +373,20 @@ function fitText(){
   const el = $("text");
   const fits = fs => { el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1; };
   let lo = 12, hi = Math.min(CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize, pageCap || Infinity);
+  el.querySelectorAll(".nowrap").forEach(sp => sp.style.fontSize = "");
   if (!fits(hi)){
     while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
     fits(lo);
   }
+  shrinkNowrap(el);
   reportFit();
+}
+// 【まとめ】で折り返さないようにした行が入りきらないときは、その行だけ文字を小さくする
+function shrinkNowrap(el){
+  el.querySelectorAll(".nowrap").forEach(sp => {
+    sp.style.fontSize = "";
+    if (sp.scrollWidth > sp.clientWidth + 1) sp.style.fontSize = Math.floor(sp.clientWidth / sp.scrollWidth * 1000) / 10 + "%";
+  });
 }
 // 今の文字サイズなどを操作画面に知らせる
 let ovClient = null, reportTimer = 0;
