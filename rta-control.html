@@ -914,7 +914,7 @@ async function uploadCloud(file, inline){
 // 配信PC（images フォルダを設定済み）：場面で使われている送られてきた画像をフォルダに取り込み、参照を images/ に書き換える
 let importing = false;
 function usedCloudNames(){
-  const set = new Set(), re = /cloud:([^\]\s]+)/g;
+  const set = new Set(), re = /cloud:([^\]］】\s]+)/g;
   for (const p of presets){
     if (p.video && /^cloud:/.test(p.video.url)) set.add(p.video.url.slice(6));
     let m; re.lastIndex = 0; while ((m = re.exec(p.text || ""))) set.add(m[1]);
