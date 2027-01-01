@@ -55,6 +55,18 @@
   #imgDrop button{padding:4px 10px;font-size:13px}
   #imgDropText{flex:1;min-width:200px}
   #imgPrev{display:none;margin-top:8px;max-width:100%;max-height:140px;border-radius:6px;border:1px solid var(--line);background:#000}
+  #routeView{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#121922}
+  .rh{position:sticky;top:0;z-index:1;padding:7px 12px;font-weight:800;color:var(--acc);border-top:1px solid var(--line);background:#0f151d}
+  .rs{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;padding:6px 10px;border-top:1px solid #1d2632;line-height:1.65}
+  .rs.cur{background:#10231f;box-shadow:inset 4px 0 0 var(--acc)}
+  .rs .body{white-space:pre-wrap;word-break:break-word}
+  .rn{font-weight:800;color:#062421;background:var(--acc);border:0;border-radius:6px;padding:3px 0;font-size:13px;min-height:30px}
+  .rn.nolink{color:var(--mut);background:#253040}
+  .chip{border-radius:4px;padding:0 4px;margin:0 1px}
+  .chip.hit{background:#1f4d46;color:#c9fff5;border:1px solid var(--acc);cursor:pointer;font-weight:700}
+  .chip.miss{background:#5a4a12;color:#ffe08a}
+  #routeMenu{position:fixed;z-index:30;display:none;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;width:340px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.55)}
+  #routeMenu button{display:block;width:100%;text-align:left;margin:3px 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .insert-mark{border:1px dashed var(--acc);color:var(--acc);border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px;text-align:center}
   .ptitle{font-weight:700}
   .ptext{color:var(--mut);font-size:13px;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -96,6 +108,25 @@
     </details>
   </div>
 
+  <div class="card" id="routeCard">
+    <details id="routeBox" open>
+      <summary style="font-weight:700">ルート原稿 <span id="routeInfo" class="mut" style="font-weight:400"></span></summary>
+      <div class="row" style="margin:8px 0">
+        <button id="routeImportBtn" type="button">Wordファイルを読み込む</button>
+        <button id="routeEditBtn" type="button">原稿を編集</button>
+        <span class="mut">番号か<span class="chip hit">技名</span>を押すと、そのカードを表示します</span>
+      </div>
+      <div id="routeView"></div>
+      <div id="routeEditor" style="display:none">
+        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分が、場面リストのカード（タイトル・略称・別名）と結び付きます。</p>
+        <textarea id="routeText" style="min-height:340px"></textarea>
+        <div class="row" style="margin-top:8px"><button class="primary" id="routeSaveBtn" type="button">保存</button><button id="routeCancelBtn" type="button">キャンセル</button></div>
+      </div>
+      <input type="file" id="routeFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+    </details>
+  </div>
+  <div id="routeMenu"></div>
+
   <div class="card">
     <div class="row" style="justify-content:space-between">
       <h1 style="margin:0">場面リスト</h1>
@@ -116,6 +147,7 @@
     <h1 id="edHead">場面を追加</h1>
     <div id="edWarn"></div>
     <label>タイトル</label><input id="fTitle" placeholder="例：〇〇のショートカット">
+    <label>別名（ルート原稿の技名と結び付けたいとき・カンマ区切り）</label><input id="fAlias" placeholder="例：シームホバー, 時の神殿のSeam Hover">
     <div class="row" style="justify-content:space-between;margin:10px 0 4px"><label style="margin:0">解説テキスト</label><button id="insMarkBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置に [画像] を入れる</button></div>
     <div class="mut" style="margin:-2px 0 6px;font-size:12px">[画像] と書いた位置に、下の欄の画像・動画が入ります（書かなければ上に表示）。[画像:images/ファイル名] で別の画像も入れられます。テキスト欄に画像をドロップ／貼り付けすると、その位置に入ります。</div><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
     <label>参考動画・画像（YouTubeのURL／動画・画像ファイルのURL／overlay.html と同じフォルダからの相対パス。空欄なら表示なし）</label>
@@ -200,12 +232,16 @@ function readForm(){
   let start = parseTime($("fStart").value), end = parseTime($("fEnd").value);
   if (isNaN(start) || isNaN(end)) throw new Error("開始・終了は「95」や「1:35」の形で入力してください");
   if (!start && url) start = ytT(url);
-  return { title: $("fTitle").value.trim(), text: $("fText").value,
+  const p = { title: $("fTitle").value.trim(), text: $("fText").value,
            video: url ? { url, start, end: end || 0, sound: $("fSound").checked } : null };
+  const al = $("fAlias").value.split(/[,、，]/).map(s => s.trim()).filter(Boolean);
+  if (al.length) p.aliases = al;
+  return p;
 }
 function fillForm(p){
   $("fTitle").value = p ? p.title || "" : "";
   $("fText").value = p ? p.text || "" : "";
+  $("fAlias").value = p && p.aliases ? p.aliases.join(", ") : "";
   const v = p && p.video;
   $("fUrl").value = v ? v.url : "";
   $("fStart").value = v ? fmtTime(v.start) : "";
@@ -266,11 +302,15 @@ function subscribeTopics(){
   if (!/^[-_A-Za-z0-9]{1,64}$/.test(t)) return;
   const base = baseTopic();
   if (subTopic === base) return;
-  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence", subTopic + "/img/+"]);
+  if (subTopic) client.unsubscribe([subTopic, subTopic + "/scenes", subTopic + "/presence", subTopic + "/img/+", subTopic + "/route"]);
   subTopic = base; gotScenes = false;
   client.subscribe([base, base + "/scenes"], { qos: 1 });
   client.subscribe(base + "/presence", { qos: 0 });
   client.subscribe(base + "/img/+", { qos: 1 });
+  client.subscribe(base + "/route", { qos: 1 });
+  gotRoute = false;
+  setTimeout(() => { if (!gotRoute && subTopic === base && routeText) publishRoute(); }, 2500);
+  if (routePending) publishRoute();
   cloudCache.clear();
   remotes.clear(); showRemote();
   // サーバーにまだリストが無ければ、自分のリストを置いておく
@@ -306,6 +346,15 @@ function onMqttMessage(topic, payload){
     } else {
       publishList();   // こちらの方が新しい
     }
+  } else if (topic === subTopic + "/route"){
+    gotRoute = true;
+    let d; try{ d = JSON.parse(text); }catch(e){ return; }
+    if (!d || d.from === CLIENT_ID || typeof d.text !== "string") return;
+    if (d.text === routeText){ routeRev = Math.max(routeRev, d.rev || 0); return; }
+    if ((d.rev || 0) >= routeRev){
+      routeText = d.text; routeRev = d.rev || Date.now(); LS.set("routeText", routeText); LS.set("routeRev", routeRev);
+      renderRoute(true); log("相手が更新したルート原稿を反映しました " + new Date().toLocaleTimeString());
+    } else publishRoute();
   } else if (topic.startsWith(subTopic + "/img/")){
     const name = topic.slice(subTopic.length + 5);
     if (text) cloudCache.set(name, text); else cloudCache.delete(name);
@@ -321,6 +370,7 @@ function onMqttMessage(topic, payload){
     shown = !!st.show;
     if (shown){ const i = presets.findIndex(p => p.title === st.title && p.text === st.text); current = i; }
     LS.set("current", current); LS.set("shown", shown); render();
+    if (typeof st.step === "number") setStep(st.step);
   }
 }
 
@@ -342,10 +392,12 @@ async function publish(state){
   }catch(e){ log("送信に失敗しました: " + e.message, true); return false; }
 }
 
-async function showPreset(i){
+async function showPreset(i, step){
   if (i < 0 || i >= presets.length) return;
   const p = presets[i];
-  if (await publish({ show: true, title: p.title, text: p.text, video: p.video })){ current = i; shown = true; save(); render(); }
+  const st = { show: true, title: p.title, text: p.text, video: p.video };
+  if (typeof step === "number") st.step = step;
+  if (await publish(st)){ current = i; shown = true; save(); render(); if (typeof step === "number") setStep(step); }
 }
 async function hide(){ if (await publish({ show: false })){ shown = false; save(); render(); } }
 function next(){ if (presets.length) showPreset(Math.min(current + 1, presets.length - 1)); }
@@ -394,6 +446,7 @@ function render(){
                                     : (presets[current] ? `次は ${Math.min(current + 2, presets.length)}. から` : "—");
   updateHead();
   if (typeof showRemote === "function") showRemote();
+  if (typeof renderRoute === "function") renderRoute();
 }
 let dragFrom = -1;
 function clearDropMarks(){ document.querySelectorAll(".drop-before,.drop-after").forEach(el => el.classList.remove("drop-before", "drop-after")); }
@@ -511,8 +564,12 @@ function parseList(text){
   const data = JSON.parse(text);
   const arr = Array.isArray(data) ? data : data.presets;
   if (!Array.isArray(arr)) throw new Error("場面リストの形式ではありません");
-  return arr.map(p => ({ title: String(p.title || ""), text: String(p.text || ""),
-    video: p.video && p.video.url ? { url: String(p.video.url), start: +p.video.start || 0, end: +p.video.end || 0, sound: !!p.video.sound } : null }));
+  return arr.map(p => {
+    const o = { title: String(p.title || ""), text: String(p.text || ""),
+      video: p.video && p.video.url ? { url: String(p.video.url), start: +p.video.start || 0, end: +p.video.end || 0, sound: !!p.video.sound } : null };
+    if (Array.isArray(p.aliases) && p.aliases.length) o.aliases = p.aliases.map(String).filter(Boolean);
+    return o;
+  });
 }
 const serialize = () => JSON.stringify({ version: 1, presets }, null, 2);
 
@@ -898,6 +955,170 @@ async function maybeImport(byUser){
   }catch(e){ imgStatus("画像を取り込めませんでした: " + e.message, true); }
   finally{ importing = false; }
 }
+
+/* ===== ルート原稿 ===== */
+let routeText = LS.get("routeText", ""), routeRev = LS.get("routeRev", 0), routeStep = LS.get("routeStep", -1);
+let gotRoute = false, routePending = false, routeKey = "";
+function normKey(s){ return String(s || "").normalize("NFKC").toLowerCase().replace(/[\s'’‘`"“”()（）・.\-_:：]/g, ""); }
+function sceneKeys(p){
+  const keys = new Set(), t = p.title || "";
+  keys.add(normKey(t));
+  const m = t.match(/[(（]([^)）]+)[)）]/);
+  if (m){ keys.add(normKey(m[1])); keys.add(normKey(t.replace(m[0], ""))); }
+  (p.aliases || []).forEach(a => keys.add(normKey(a)));
+  keys.delete("");
+  return keys;
+}
+function matchScenes(term){
+  const k = normKey(term); if (!k) return [];
+  const out = []; presets.forEach((p, i) => { if (sceneKeys(p).has(k)) out.push(i); });
+  return out;
+}
+function parseRoute(text){
+  const items = []; let n = 0;
+  for (const raw of String(text).split(/\r?\n/)){
+    const line = raw.trim(); if (!line) continue;
+    if (/^(■|【)/.test(line)){ items.push({ type: "h", text: line }); continue; }
+    const last = items[items.length - 1];
+    if (/^・/.test(line)){ n++; items.push({ type: "s", n, src: line.replace(/^・\s*/, "") }); }
+    else if (last && last.type === "s") last.src += "\n" + line;   // 前の手順の続き
+    else items.push({ type: "h", text: line });                      // 手順の前にある行は見出し扱い
+  }
+  return items;
+}
+function renderRoute(force){
+  const key = routeText + "\u0000" + JSON.stringify(presets.map(p => [p.title, p.aliases || []]));
+  if (!force && key === routeKey) return;
+  routeKey = key;
+  const view = $("routeView"), keepScroll = view.scrollTop;
+  view.textContent = "";
+  if (!routeText.trim()){
+    view.innerHTML = '<div class="mut" style="padding:12px">まだ原稿がありません。「Wordファイルを読み込む」でマーカーを引いたルート原稿（.docx）を読み込むか、「原稿を編集」で貼り付けてください。</div>';
+    $("routeInfo").textContent = ""; return;
+  }
+  const items = parseRoute(routeText); let steps = 0, linked = 0;
+  const misses = new Set();
+  for (const it of items){
+    if (it.type === "h"){ const d = document.createElement("div"); d.className = "rh"; d.textContent = it.text; view.appendChild(d); continue; }
+    steps++;
+    const row = document.createElement("div"); row.className = "rs" + (it.n === routeStep ? " cur" : ""); row.dataset.n = it.n;
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "rn"; btn.textContent = it.n;
+    const body = document.createElement("div"); body.className = "body";
+    let firstHit = null, last = 0, m; const re = /\[\[([^\]]+)\]\]/g;
+    while ((m = re.exec(it.src))){
+      body.append(it.src.slice(last, m.index));
+      const term = m[1].trim(), idx = matchScenes(term);
+      const sp = document.createElement("span"); sp.textContent = term;
+      if (idx.length){
+        sp.className = "chip hit"; sp.title = idx.map(i => `${i + 1}. ${presets[i].title}`).join(" / ");
+        sp.onclick = e => pickScene(idx, it.n, e.currentTarget);
+        if (!firstHit) firstHit = idx;
+      } else { sp.className = "chip miss"; misses.add(term); }
+      body.appendChild(sp); last = m.index + m[0].length;
+    }
+    body.append(it.src.slice(last));
+    if (firstHit){ linked++; btn.title = "この手順のカードを表示"; btn.onclick = e => pickScene(firstHit, it.n, e.currentTarget); }
+    else { btn.classList.add("nolink"); btn.title = "対応するカードなし（押すと現在位置の印だけ付きます）"; btn.onclick = () => setStep(it.n); }
+    row.append(btn, body); view.appendChild(row);
+  }
+  view.scrollTop = keepScroll;
+  $("routeInfo").textContent = `（手順 ${steps} 件・カード付き ${linked} 件）`;
+}
+function pickScene(idx, n, anchor){
+  const menu = $("routeMenu");
+  if (idx.length === 1){ menu.style.display = "none"; showPreset(idx[0], n); return; }
+  menu.textContent = "";
+  const head = document.createElement("div"); head.className = "mut"; head.style.padding = "2px 4px"; head.textContent = "どのカードを表示しますか？"; menu.appendChild(head);
+  idx.forEach(i => {
+    const p = presets[i], b = document.createElement("button"); b.type = "button";
+    const first = (p.text || "").split("\n").map(s => s.trim()).filter(Boolean)[0] || "";
+    b.textContent = `${i + 1}. ${p.title}${first ? "｜" + first : ""}`;
+    b.onclick = () => { menu.style.display = "none"; showPreset(i, n); };
+    menu.appendChild(b);
+  });
+  const r = anchor.getBoundingClientRect();
+  menu.style.display = "block";
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + "px";
+}
+document.addEventListener("click", e => {
+  const m = $("routeMenu");
+  if (m.style.display === "block" && !m.contains(e.target) && !e.target.closest(".chip.hit,.rn")) m.style.display = "none";
+});
+function setStep(n){
+  routeStep = n; LS.set("routeStep", n);
+  document.querySelectorAll(".rs.cur").forEach(r => r.classList.remove("cur"));
+  const row = document.querySelector(`.rs[data-n="${n}"]`);
+  if (row){
+    row.classList.add("cur");
+    const v = $("routeView"), top = row.offsetTop - v.offsetTop;
+    if (top < v.scrollTop + 40 || top > v.scrollTop + v.clientHeight - 60) v.scrollTop = top - v.clientHeight / 3;
+  }
+}
+function publishRoute(){
+  if (!client || !client.connected || !subTopic){ routePending = true; return; }
+  routePending = false;
+  client.publish(subTopic + "/route", JSON.stringify({ rev: routeRev, from: CLIENT_ID, text: routeText }), { qos: 1, retain: true }, err => {
+    if (err){ routePending = true; log("ルート原稿の共有に失敗しました: " + err.message, true); }
+  });
+}
+function setRoute(text){
+  routeText = text; routeRev = Date.now();
+  LS.set("routeText", routeText); LS.set("routeRev", routeRev);
+  renderRoute(true); publishRoute();
+}
+// Word（.docx）の読み込み：マーカー（蛍光ペン）部分を [[ ]] で囲む
+async function loadJSZip(){
+  if (window.JSZip) return;
+  await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; s.onload = res; s.onerror = () => rej(new Error("読み込み用のライブラリを取得できませんでした（ネット接続を確認）")); document.head.appendChild(s); });
+}
+async function docxToRoute(file){
+  await loadJSZip();
+  const zip = await JSZip.loadAsync(file);
+  const f = zip.file("word/document.xml"); if (!f) throw new Error("Wordファイルの中身を読めませんでした");
+  const doc = new DOMParser().parseFromString(await f.async("string"), "application/xml");
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const lines = [];
+  for (const p of doc.getElementsByTagNameNS(W, "p")){
+    let out = "", buf = "", inMark = false;
+    const flush = () => {
+      if (!buf) return;
+      if (inMark && buf.trim()){ const mm = buf.match(/^(\s*)([\s\S]*?)(\s*)$/); out += `${mm[1]}[[${mm[2].replace(/\n/g, " ")}]]${mm[3]}`; }
+      else out += buf;
+      buf = "";
+    };
+    for (const r of p.getElementsByTagNameNS(W, "r")){
+      let hl = false;
+      const rPr = r.getElementsByTagNameNS(W, "rPr")[0];
+      if (rPr){ const h = rPr.getElementsByTagNameNS(W, "highlight")[0]; if (h && (h.getAttributeNS(W, "val") || h.getAttribute("w:val")) !== "none") hl = true; }
+      let t = "";
+      for (const ch of r.childNodes){
+        if (ch.namespaceURI !== W) continue;
+        if (ch.localName === "t") t += ch.textContent;
+        else if (ch.localName === "tab") t += " ";
+        else if (ch.localName === "br" || ch.localName === "cr") t += "\n";
+      }
+      if (!t) continue;
+      if (hl !== inMark){ flush(); inMark = hl; }
+      buf += t;
+    }
+    flush(); lines.push(out);
+  }
+  return lines.join("\n").replace(/\]\]\[\[/g, "");
+}
+$("routeImportBtn").onclick = () => $("routeFile").click();
+$("routeFile").onchange = async () => {
+  const f = $("routeFile").files[0]; $("routeFile").value = ""; if (!f) return;
+  try{
+    const text = await docxToRoute(f);
+    if (routeText.trim() && !confirm("今のルート原稿を、このWordファイルの内容に置き換えますか？")) return;
+    setRoute(text); routeStep = -1; LS.set("routeStep", -1); renderRoute(true);
+    log(`「${f.name}」をルート原稿として読み込みました`);
+  }catch(e){ log("Wordファイルを読み込めませんでした: " + e.message, true); }
+};
+$("routeEditBtn").onclick = () => { $("routeText").value = routeText; $("routeEditor").style.display = "block"; $("routeView").style.display = "none"; $("routeText").focus(); };
+$("routeCancelBtn").onclick = () => { $("routeEditor").style.display = "none"; $("routeView").style.display = ""; };
+$("routeSaveBtn").onclick = () => { setRoute($("routeText").value); $("routeEditor").style.display = "none"; $("routeView").style.display = ""; log("ルート原稿を保存しました"); };
 
 render();
 initFile();
