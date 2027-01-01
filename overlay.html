@@ -66,6 +66,13 @@ const CONFIG = {
 const q = new URLSearchParams(location.search);
 const PREVIEW = q.get("preview") === "1";   // 操作画面の中のプレビューとして動いているとき
 let followObs = true, lastLive = null;      // プレビュー：OBSと同じ内容を出すか（false なら編集中の内容）
+// プレビューでは枠の大きさを px で固定する（iPhone の Safari は埋め込み画面の高さを中身に合わせて伸ばしてしまうため）
+function fixSize(w, h){
+  if (!(w > 0 && h > 0)) return;
+  for (const el of [document.documentElement, document.body]){ el.style.width = w + "px"; el.style.height = h + "px"; el.style.overflow = "hidden"; }
+  document.body.style.position = "relative";   // パネルを画面ではなく固定した枠に合わせる
+}
+if (PREVIEW) fixSize(+q.get("w"), +q.get("h"));
 if (q.get("topic")) CONFIG.topic = q.get("topic");
 if (q.get("broker")) CONFIG.broker = q.get("broker");
 if (q.get("fs")) CONFIG.fontSize = +q.get("fs") || CONFIG.fontSize;
@@ -339,6 +346,7 @@ window.addEventListener("message", e => {
   const d = e.data; if (!PREVIEW || !d || typeof d !== "object") return;
   if (d.type === "rta-draft"){ followObs = false; apply(d.state); }
   else if (d.type === "rta-live"){ followObs = true; if (lastLive) apply(lastLive); else apply({ show: false }); }
+  else if (d.type === "rta-size"){ fixSize(d.w, d.h); if ($("panel").classList.contains("show")) layoutText(true); }
   else if (d.type === "rta-page" && pages.length > 1) showPage(pageIdx + (d.dir > 0 ? 1 : -1), true);   // プレビューだけページを送る
 });
 window.addEventListener("resize", fitText);

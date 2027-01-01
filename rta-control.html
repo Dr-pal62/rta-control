@@ -1232,6 +1232,7 @@ function pvSetSrc(){
   if (t === pvSrcKey) return; pvSrcKey = t;
   const u = new URL("overlay.html", location.href);
   u.searchParams.set("topic", t); u.searchParams.set("preview", "1");
+  u.searchParams.set("w", pvSize.w); u.searchParams.set("h", pvSize.h);
   $("pvFrame").src = u.href;
 }
 function pvLayout(){
@@ -1239,6 +1240,8 @@ function pvLayout(){
   const avail = Math.max(200, $("pvCard").clientWidth - 32);
   const sc = Math.min(1, avail / pvSize.w, 560 / pvSize.h);
   f.style.width = pvSize.w + "px"; f.style.height = pvSize.h + "px"; f.style.transform = `scale(${sc})`;
+  f.setAttribute("scrolling", "no");
+  pvPost({ type: "rta-size", w: pvSize.w, h: pvSize.h });
   wrap.style.width = Math.round(pvSize.w * sc) + "px"; wrap.style.height = Math.round(pvSize.h * sc) + "px";
   $("pvInfo").textContent = `（OBSの枠 ${pvSize.w}×${pvSize.h}px を ${Math.round(sc * 100)}% で表示）`;
 }
