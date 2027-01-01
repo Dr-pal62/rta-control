@@ -21,12 +21,12 @@
   #text{flex:1 1 auto;min-height:0;font-size:var(--fs);line-height:var(--lh,1.4);white-space:pre-wrap;overflow:hidden;
     word-break:break-word;text-shadow:0 2px 4px rgba(0,0,0,.6);}
   #text .inline-media{margin:.35em 0;white-space:normal}
-  #text .inline-media img,#text .inline-media video{display:block;max-width:var(--imgw,100%);max-height:calc(45vh * var(--imgs,1));margin:0 auto;border-radius:6px;background:#000}
+  #text .inline-media img,#text .inline-media video{display:block;max-width:var(--imgw,100%);max-height:calc(45 * var(--vh,1vh) * var(--imgs,1));margin:0 auto;border-radius:6px;background:#000}
   #text .inline-media iframe{display:block;width:var(--imgw,100%);margin:0 auto;aspect-ratio:16/9;border:0;border-radius:6px;background:#000}
   #text .gap{height:.35em}
   #text .nowrap{white-space:nowrap}
   #text{transition:opacity .25s ease}
-  #text .ph{height:calc(45vh * var(--imgs,1))}
+  #text .ph{height:calc(45 * var(--vh,1vh) * var(--imgs,1));max-width:100%;margin:0 auto}
   #pager{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:16px;font-weight:800;color:var(--accent);line-height:1}
   #pager .dots{display:flex;gap:6px}
   #pager .dots i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.3)}
@@ -73,6 +73,7 @@ function fixSize(w, h){
   if (!(w > 0 && h > 0)) return;
   for (const el of [document.documentElement, document.body]){ el.style.width = w + "px"; el.style.height = h + "px"; el.style.overflow = "hidden"; }
   document.body.style.position = "relative";   // パネルを画面ではなく固定した枠に合わせる
+  document.documentElement.style.setProperty("--vh", h / 100 + "px");     // 画像の最大の高さも、伸びた画面ではなく枠の高さを基準にする
 }
 if (PREVIEW) fixSize(+q.get("w"), +q.get("h"));
 if (q.get("topic")) CONFIG.topic = q.get("topic");
@@ -126,6 +127,7 @@ const cloudImgs = new Map(), pendingImgs = {};
 function gotCloudImg(name, data){
   if (!data) return;                       // 取り込み済みで消された場合も、表示中の分は残す
   cloudImgs.set(name, data);
+  if (curUnits.length) probeMedia(curUnits);
   (pendingImgs[name] || []).forEach(img => { img.src = data; });
   delete pendingImgs[name];
 }
@@ -178,6 +180,33 @@ function makeMedia(v){
 // 解説テキスト中の [画像] の位置に画像・動画を入れる。[画像:images/xx.png] で別の画像も入れられる
 const MARK = /[\[［【](?:画像|img)(?:[:：]([^\]］】\n]+))?[\]］】]/gi;   // [画像] 【画像】 ［画像］ のどれでもよい
 function hasMark(text){ MARK.lastIndex = 0; return MARK.test(text); }
+// 画像・動画の縦横比（高さ÷幅）。画像は読み込んで調べ、わかったら並べ直す
+const mediaSizes = new Map();
+function mediaKeyOf(v){ return v && v.url ? v.url : ""; }
+function mediaRatio(v){
+  if (!v || !v.url) return 0;
+  if (ytId(v.url)) return 9 / 16;
+  return mediaSizes.get(v.url) || 0;
+}
+function probeMedia(units){
+  const todo = flatUnits(units).filter(u => u.k === "media" && u.v && u.v.url && !ytId(u.v.url) && !mediaSizes.has(u.v.url));
+  for (const u of todo){
+    const url = u.v.url;
+    mediaSizes.set(url, 0);
+    const done = r => { if (r > 0){ mediaSizes.set(url, r); if ($("panel").classList.contains("show")) layoutText(true); } };
+    if (isImage(url)){
+      const im = new Image();
+      im.onload = () => done(im.naturalHeight / im.naturalWidth);
+      im.src = /^cloud:/.test(url) ? (cloudImgs.get(url.slice(6)) || "") : url;
+      if (/^cloud:/.test(url) && !cloudImgs.has(url.slice(6))) mediaSizes.delete(url);   // まだ届いていなければ、あとでまた調べる
+    } else {
+      const vd = document.createElement("video"); vd.preload = "metadata"; vd.muted = true;
+      vd.onloadedmetadata = () => done(vd.videoHeight / vd.videoWidth);
+      vd.src = url;
+    }
+  }
+}
+
 // 解説テキストを「行・すき間・画像・改ページ」の並びにする
 const BREAK = /^\s*(?:-{3,}|[\[［【]改ページ[\]］】])\s*$/;
 const NO_AUTO = /^\s*[\[［【]改ページなし[\]］】]\s*$/;            // このカードは自動でページに分けない
@@ -232,7 +261,12 @@ function renderUnits(units, measure){
     else if (u.k === "media"){
       flush();
       const w = document.createElement("div"); w.className = "inline-media";
-      if (measure){ const ph = document.createElement("div"); ph.className = "ph"; w.appendChild(ph); }   // 測るときは画像の最大の高さで場所を取る
+      if (measure){   // 測るときは、画像を読み込まずに実際の表示と同じ大きさの場所を取る
+        const ph = document.createElement("div"); ph.className = "ph";
+        const r = mediaRatio(u.v);
+        if (r){ ph.style.aspectRatio = `${1 / r}`; ph.style.height = "auto"; ph.style.width = `min(var(--imgw,100%), calc(45 * var(--vh,1vh) * var(--imgs,1) / ${r}))`; }
+        w.appendChild(ph);
+      }
       else w.appendChild(makeMedia(u.v));
       box.appendChild(w);
     }
@@ -405,6 +439,7 @@ function apply(s){
     const text = s.text || "", mk = hasMark(text);
     renderMedia(mk ? null : (s.video || null));
     curUnits = toUnits(text, mk ? (s.video || null) : null);
+    probeMedia(curUnits);
     panel.classList.add("show");
     layoutText(false);
   };
