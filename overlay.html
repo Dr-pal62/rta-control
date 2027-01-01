@@ -178,13 +178,21 @@ const MARK = /[\[［【](?:画像|img)(?:[:：]([^\]］】\n]+))?[\]］】]/gi; 
 function hasMark(text){ MARK.lastIndex = 0; return MARK.test(text); }
 // 解説テキストを「行・すき間・画像・改ページ」の並びにする
 const BREAK = /^\s*(?:-{3,}|[\[［【]改ページ[\]］】])\s*$/;
+const NO_AUTO = /^\s*[\[［【]改ページなし[\]］】]\s*$/;            // このカードは自動でページに分けない
+const KEEP_BEGIN = /^\s*[\[［【]まとめ[\]］】]\s*$/;               // ここから
+const KEEP_END = /^\s*[\[［【][\/／]まとめ[\]］】]\s*$/;           // ここまでは別のページに分けない
+let curNoAuto = false;
 function toUnits(text, video){
-  const units = []; let last = 0, m; MARK.lastIndex = 0;
+  const top = []; let units = top, group = null, last = 0, m; MARK.lastIndex = 0;
+  curNoAuto = false;
   const addText = t => {
     for (const line of t.split("\n")){
+      if (NO_AUTO.test(line)){ curNoAuto = true; continue; }
+      if (KEEP_BEGIN.test(line)){ if (!group){ group = { k: "group", units: [] }; top.push(group); units = group.units; } continue; }
+      if (KEEP_END.test(line)){ group = null; units = top; continue; }
       const prev = units[units.length - 1];
-      if (BREAK.test(line)) units.push({ k: "break" });
-      else if (!line.trim()){ if (prev && prev.k === "line") units.push({ k: "gap" }); }   // 空行は小さなすき間に
+      if (BREAK.test(line)){ group = null; units = top; top.push({ k: "break" }); }
+      else if (!line.trim()){ if (prev && prev.k !== "gap" && prev.k !== "break") units.push({ k: "gap" }); }   // 空行は小さなすき間に
       else units.push({ k: "line", s: line });
     }
   };
@@ -196,9 +204,11 @@ function toUnits(text, video){
     if (text[last] === "\n") last++;
   }
   addText(text.slice(last));
-  return units;
+  return top;
 }
+const flatUnits = us => us.flatMap(u => u.k === "group" ? flatUnits(u.units) : [u]);
 function renderUnits(units, measure){
+  units = flatUnits(units);
   const box = $("text"); box.textContent = "";
   let buf = [];
   const flush = () => { if (buf.length){ box.appendChild(document.createTextNode(buf.join("\n"))); buf = []; } };
@@ -223,7 +233,7 @@ function paginateAt(units, fs){
   const pages = []; let cur = [];
   for (const u of units){
     if (u.k === "break"){ if (clean(cur).length) pages.push(clean(cur)); cur = []; continue; }
-    if (CONFIG.paging && u.k !== "gap" && clean(cur).length && !fitsAt(clean([...cur, u]))){
+    if (CONFIG.paging && !curNoAuto && u.k !== "gap" && clean(cur).length && !fitsAt(clean([...cur, u]))){
       // なるべく段落の切れ目（空行）で区切る。切れ目が前半すぎるときはその場で区切る
       const g = cur.map(x => x.k).lastIndexOf("gap");
       if (g > cur.length / 2){ pages.push(clean(cur.slice(0, g))); cur = cur.slice(g + 1); cur.push(u); }
@@ -238,7 +248,7 @@ function paginate(units){
   const cap = CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize;
   const minFs = Math.min(CONFIG.pageMinFont, cap);
   let best = paginateAt(units, minFs);
-  if (!CONFIG.paging || best.length <= 1) return best;
+  if (!CONFIG.paging || curNoAuto || best.length <= 1) return best;
   // 同じページ数のまま、できるだけ大きな文字で収まる分け方を探す
   let lo = minFs, hi = cap + 1;
   while (hi - lo > 1){ const mid = (lo + hi) >> 1; const p = paginateAt(units, mid); if (p.length <= best.length){ lo = mid; best = p; } else hi = mid; }

@@ -174,8 +174,8 @@
     <div id="edWarn"></div>
     <label>タイトル</label><input id="fTitle" placeholder="例：〇〇のショートカット">
     <label>別名（ルート原稿の技名と結び付けたいとき・カンマ区切り）</label><input id="fAlias" placeholder="例：シームホバー, 時の神殿のSeam Hover">
-    <div class="row" style="justify-content:space-between;margin:10px 0 4px"><label style="margin:0">解説テキスト</label><span><button id="insMarkBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置に [画像] を入れる</button> <button id="insBreakBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置で改ページ</button></span></div>
-    <div class="mut" style="margin:-2px 0 6px;font-size:12px">[画像] と書いた位置に、下の欄の画像・動画が入ります（書かなければ上に表示）。[画像:images/ファイル名] で別の画像も入れられます。【改ページ】の行でページを区切れます（長い説明は自動でもページに分かれます）。テキスト欄に画像をドロップ／貼り付けすると、その位置に入ります。</div><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
+    <div class="row" style="justify-content:space-between;margin:10px 0 4px"><label style="margin:0">解説テキスト</label><span><button id="insMarkBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置に [画像] を入れる</button> <button id="insBreakBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置で改ページ</button> <button id="keepBtn" type="button" style="padding:3px 10px;font-size:12px">選んだ行を分けない</button> <button id="noAutoBtn" type="button" style="padding:3px 10px;font-size:12px">このカードは改ページしない</button></span></div>
+    <div class="mut" style="margin:-2px 0 6px;font-size:12px">[画像] と書いた位置に、下の欄の画像・動画が入ります（書かなければ上に表示）。[画像:images/ファイル名] で別の画像も入れられます。【改ページ】の行でページを区切れます（長い説明は自動でもページに分かれます）。【まとめ】〜【/まとめ】のあいだは別のページに分かれず、【改ページなし】があるカードは自動でページに分けません。テキスト欄に画像をドロップ／貼り付けすると、その位置に入ります。</div><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
     <label>参考動画・画像（YouTubeのURL／動画・画像ファイルのURL／overlay.html と同じフォルダからの相対パス。空欄なら表示なし）</label>
     <input id="fUrl" placeholder="https://youtu.be/xxxx?t=95　／　videos/clip1.mp4　／　images/map.png">
     <div class="grid3">
@@ -885,8 +885,8 @@ document.addEventListener("paste", e => {
   if (!item) return;
   e.preventDefault(); saveImage(item.getAsFile(), document.activeElement === $("fText"));
 });
-let caretPos = null;
-["keyup", "click", "select", "input", "blur"].forEach(ev => $("fText").addEventListener(ev, () => { caretPos = $("fText").selectionStart; }));
+let caretPos = null, caretEnd = null;
+["keyup", "click", "select", "input", "blur"].forEach(ev => $("fText").addEventListener(ev, () => { caretPos = $("fText").selectionStart; caretEnd = $("fText").selectionEnd; }));
 function insertAtCaret(str){
   const t = $("fText"), v = t.value;
   const i = caretPos == null ? v.length : Math.min(caretPos, v.length);
@@ -899,6 +899,22 @@ function insertAtCaret(str){
 }
 $("insMarkBtn").onclick = () => insertAtCaret("[画像]");
 $("insBreakBtn").onclick = () => insertAtCaret("【改ページ】");
+$("noAutoBtn").onclick = () => {
+  const t = $("fText");
+  if (/^\s*[\[［【]改ページなし[\]］】]\s*$/m.test(t.value)){ log("このカードにはもう【改ページなし】が入っています"); return; }
+  t.value = "【改ページなし】\n" + t.value; noteActivity(); pvOnForm();
+};
+$("keepBtn").onclick = () => {
+  // 選んだ範囲を行単位で【まとめ】〜【/まとめ】で囲む（選んでいなければ、カーソルの行の前後に入れる）
+  const t = $("fText"), v = t.value;
+  let a = caretPos == null ? v.length : caretPos, b = caretEnd == null ? a : caretEnd;
+  a = v.lastIndexOf("\n", a - 1) + 1;
+  const nl = v.indexOf("\n", Math.max(a, b - (b > a && v[b - 1] === "\n" ? 1 : 0)));
+  b = nl < 0 ? v.length : nl;
+  t.value = v.slice(0, a) + "【まとめ】\n" + v.slice(a, b) + "\n【/まとめ】" + v.slice(b);
+  caretPos = caretEnd = b + "【まとめ】\n".length + "\n【/まとめ】".length;
+  t.focus(); t.setSelectionRange(caretPos, caretPos); noteActivity(); pvOnForm();
+};
 
 /* ===== スマホなどから中継サーバー経由で画像を送る ===== */
 const CLOUD_TEXT = "「画像を選ぶ」で写真を選ぶと、圧縮して配信PCに送ります（配信PCで操作画面が開いていれば images フォルダに自動で取り込まれます）。テキスト欄にカーソルを置いてから選ぶと、その位置に入ります";
@@ -1274,7 +1290,7 @@ window.addEventListener("resize", pvLayout);
 pvLayout(); pvSetSrc(); pvSetMode("live");
 
 /* ===== 新しい版が公開されていたら知らせる（GitHub Pages などで開いているとき） ===== */
-const APP_VERSION = "2027-01-01-4";
+const APP_VERSION = "2027-01-01-5";
 async function checkUpdate(){
   if (!/^https?:$/.test(location.protocol)) return;
   try{
