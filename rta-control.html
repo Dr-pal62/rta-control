@@ -101,6 +101,7 @@
     <span id="fitInfo" class="mut" style="margin-left:10px"></span>
   </div>
   <div id="log" class="in"></div>
+  <div id="updBar" class="in" style="display:none;margin-top:6px;padding:6px 10px;border-radius:6px;background:#10231f;border:1px solid var(--acc);font-size:13px"></div>
   <div id="remoteEdit" class="in"></div>
 </header>
 
@@ -1271,6 +1272,23 @@ window.addEventListener("message", e => {
 });
 window.addEventListener("resize", pvLayout);
 pvLayout(); pvSetSrc(); pvSetMode("live");
+
+/* ===== 新しい版が公開されていたら知らせる（GitHub Pages などで開いているとき） ===== */
+const APP_VERSION = "2027-01-01-3";
+async function checkUpdate(){
+  if (!/^https?:$/.test(location.protocol)) return;
+  try{
+    const r = await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" });
+    const m = (await r.text()).match(/const APP_VERSION = "([^"]+)"/);
+    if (m && m[1] !== APP_VERSION){
+      const bar = $("updBar"); bar.style.display = "block";
+      bar.innerHTML = '新しい版の操作画面があります。 <a href="#" style="color:var(--acc);font-weight:700">タップして更新</a>';
+      bar.querySelector("a").onclick = e => { e.preventDefault(); location.replace(location.pathname + "?v=" + encodeURIComponent(m[1])); };
+    }
+  }catch(e){}
+}
+checkUpdate(); setInterval(checkUpdate, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
 
 render();
 initFile();
