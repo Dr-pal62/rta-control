@@ -203,6 +203,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
+const APP_VERSION = "2027-01-02-2";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -1258,6 +1259,7 @@ function pvSetSrc(){
   const u = new URL("overlay.html", location.href);
   u.searchParams.set("topic", t); u.searchParams.set("preview", "1");
   u.searchParams.set("w", pvSize.w); u.searchParams.set("h", pvSize.h);
+  u.searchParams.set("v", APP_VERSION);   // 操作画面を更新したらプレビューの overlay.html も新しいものを読み込む
   $("pvFrame").src = u.href;
 }
 function pvLayout(){
@@ -1298,7 +1300,6 @@ window.addEventListener("resize", pvLayout);
 pvLayout(); pvSetSrc(); pvSetMode("live");
 
 /* ===== 新しい版が公開されていたら知らせる（GitHub Pages などで開いているとき） ===== */
-const APP_VERSION = "2027-01-02-1";
 async function checkUpdate(){
   if (!/^https?:$/.test(location.protocol)) return;
   try{
