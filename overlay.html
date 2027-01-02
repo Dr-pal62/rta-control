@@ -3,10 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>RTA解説パネル（OBS用オーバーレイ）</title>
+<!-- 源ノ角ゴシック JP が入っていないときのために、同じデザインの Noto Sans JP を読み込む -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap">
 <style>
   :root { --accent:#5ad1c4; --panel-bg:rgba(10,14,22,.85); --fs:26px; }
   html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
-    font-family:"BIZ UDPGothic","Noto Sans JP","Yu Gothic UI","Meiryo",sans-serif;color:#f4f6fa;}
+    font-family:"Source Han Sans JP","源ノ角ゴシック JP","Source Han Sans","Noto Sans JP","Noto Sans CJK JP","Yu Gothic UI","Meiryo",sans-serif;font-weight:500;color:#f4f6fa;}
   #panel{position:absolute;inset:0;box-sizing:border-box;padding:10px 14px;display:flex;flex-direction:column;gap:6px;
     background:var(--panel-bg);border-left:5px solid var(--accent);border-radius:10px;
     opacity:0;transform:translateY(10px);transition:opacity .35s ease,transform .35s ease;}
@@ -393,6 +397,11 @@ function fitTitle(){
   if (el.scrollWidth > el.clientWidth + 1){ el.style.fontSize = base * 0.8 + "px"; el.classList.add("wrap"); }
 }
 window.addEventListener("resize", () => { if ($("panel").classList.contains("show")) layoutText(true); });
+// 書体の読み込みが終わったら、文字の大きさとページ分けを計算し直す
+if (document.fonts){
+  document.fonts.ready.then(() => { if ($("panel").classList.contains("show")) layoutText(true); });
+  document.fonts.addEventListener && document.fonts.addEventListener("loadingdone", () => { if ($("panel").classList.contains("show")) layoutText(true); });
+}
 // 解説テキストを枠に収まる最大の文字サイズにする（autoGrow: false なら fontSize を上限に縮めるだけ）
 function fitText(){
   const el = $("text");
