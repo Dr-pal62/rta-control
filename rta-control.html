@@ -64,6 +64,8 @@
   .rn.nolink{color:var(--mut);background:#253040}
   .chip{border-radius:4px;padding:0 4px;margin:0 1px}
   .chip{background:var(--hl,#ffff00);color:var(--hlfg,#000)}
+  .chip.pin{outline-style:double;outline-width:3px}
+  .chip.pin::after{content:"固定";font-size:.65em;margin-left:4px;padding:0 3px;border-radius:3px;background:var(--acc);color:#062421;vertical-align:middle}
   .chip.off{outline:2px dashed #7d8796;outline-offset:1px;cursor:pointer}
   .chip.hit{outline:2px solid var(--acc);outline-offset:1px;cursor:pointer;font-weight:700;text-decoration:underline;text-underline-offset:3px}
   #routeMenu{position:fixed;z-index:30;display:none;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;width:340px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.55)}
@@ -153,7 +155,7 @@
       </div>
       <div id="routeView"></div>
       <div id="routeEditor" style="display:none">
-        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。</p>
+        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。同じ名前のカードが複数あるときは、長押しのメニューでどのカードに固定するかも選べます。</p>
         <textarea id="routeText" style="min-height:340px"></textarea>
         <div class="row" style="margin-top:8px"><button class="primary" id="routeSaveBtn" type="button">保存</button><button id="routeCancelBtn" type="button">キャンセル</button></div>
       </div>
@@ -212,7 +214,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
-const APP_VERSION = "2027-01-02-14";   // 更新のたびに変える（新しい版のお知らせに使う）
+const APP_VERSION = "2027-01-02-15";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -222,7 +224,11 @@ let presets = LS.get("presets", []);
 let current = LS.get("current", -1);
 let shown = LS.get("shown", false);
 let editing = -1;
+// カードごとの見分け用の番号（並べ替えてもルート原稿の固定がずれないように）
+const newCardId = () => Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 7);
+function ensureCardIds(){ let changed = false; presets.forEach(p => { if (!p.id){ p.id = newCardId(); changed = true; } }); return changed; }
 const save = () => {
+  ensureCardIds();
   LS.set("presets", presets); LS.set("current", current); LS.set("shown", shown); writeFile();
   // 場面リストが変わっていたら相方にも送る
   const j = JSON.stringify(presets);
@@ -542,7 +548,7 @@ function act(a, i){
 }
 function saveForm(){
   const p = readForm();
-  if (editing >= 0) presets[editing] = p;
+  if (editing >= 0){ if (presets[editing] && presets[editing].id) p.id = presets[editing].id; presets[editing] = p; }
   else if (insertAt >= 0 && insertAt < presets.length){
     presets.splice(insertAt, 0, p);
     if (current >= insertAt) current++;
@@ -614,6 +620,7 @@ function parseList(text){
     const o = { title: String(p.title || ""), text: String(p.text || ""),
       video: p.video && p.video.url ? { url: String(p.video.url), start: +p.video.start || 0, end: +p.video.end || 0, sound: !!p.video.sound } : null };
     if (Array.isArray(p.aliases) && p.aliases.length) o.aliases = p.aliases.map(String).filter(Boolean);
+    if (p.id) o.id = String(p.id);
     return o;
   });
 }
@@ -1116,23 +1123,27 @@ function renderRoute(force){
       const [rawTerm, ...opts] = m[1].split("|");
       const color = opts.map(o => o.trim()).find(o => HL_COLORS[o]);
       const off = opts.some(o => NOLINK.test(o.trim()));
-      const term = rawTerm.trim(), found = matchScenes(term), idx = off ? [] : found;
+      const pinId = (opts.map(o => o.trim()).find(o => PIN.test(o)) || "").replace(PIN, "");
+      const pinIdx = pinId ? presets.findIndex(p => p.id === pinId) : -1;
+      const term = rawTerm.trim(), found = matchScenes(term);
+      const idx = off ? [] : pinIdx >= 0 ? [pinIdx] : found;
       const sp = document.createElement("span"); sp.textContent = term;
       const hc = HL_COLORS[color || "yellow"] || HL_COLORS.yellow;
       sp.style.setProperty("--hl", hc[0]); sp.style.setProperty("--hlfg", hc[1]);
       const myOcc = occ, stepN = it.n;
       if (idx.length){
-        sp.className = "chip hit"; sp.title = idx.map(i => `${i + 1}. ${presets[i].title}`).join(" / ") + "（長押し・右クリックで結び付けを外せます）";
+        sp.className = "chip hit" + (pinIdx >= 0 ? " pin" : ""); sp.title = idx.map(i => `${i + 1}. ${presets[i].title}`).join(" / ") + (pinIdx >= 0 ? "（このカードに固定中）" : "") + "（長押し・右クリックで固定や解除ができます）";
         sp.onclick = e => { if (sp._lp){ sp._lp = false; return; } pickScene(idx, stepN, e.currentTarget); };
         if (!firstHit) firstHit = idx;
       } else if (off && found.length){
         sp.className = "chip off"; sp.title = "結び付けを外しています（押すと戻せます）";
         sp.onclick = e => { if (sp._lp){ sp._lp = false; return; } chipMenu(myOcc, term, true, [], stepN, e.currentTarget); };
       } else { sp.className = "chip miss"; misses.add(term); }
-      if (found.length){
-        sp.addEventListener("contextmenu", e => { e.preventDefault(); chipMenu(myOcc, term, off, idx, stepN, sp); });
+      if (found.length || pinIdx >= 0){
+        const cands = [...new Set([...found, ...(pinIdx >= 0 ? [pinIdx] : [])])];
+        sp.addEventListener("contextmenu", e => { e.preventDefault(); chipMenu(myOcc, term, off, idx, stepN, sp, cands, pinIdx); });
         let lpTimer = 0;
-        sp.addEventListener("touchstart", () => { lpTimer = setTimeout(() => { sp._lp = true; chipMenu(myOcc, term, off, idx, stepN, sp); }, 550); }, { passive: true });
+        sp.addEventListener("touchstart", () => { lpTimer = setTimeout(() => { sp._lp = true; chipMenu(myOcc, term, off, idx, stepN, sp, cands, pinIdx); }, 550); }, { passive: true });
         ["touchend", "touchmove", "touchcancel"].forEach(ev => sp.addEventListener(ev, () => clearTimeout(lpTimer), { passive: true }));
       }
       body.appendChild(sp); last = m.index + m[0].length;
@@ -1147,27 +1158,44 @@ function renderRoute(force){
 }
 // ルート原稿の技名とカードの結び付けを外す／戻す（[[技名|nolink]] と書き込む）
 const NOLINK = /^(nolink|リンクなし)$/i;
-function setChipLink(occ, term, unlink, all){
+const PIN = /^(?:card|カード)[=＝]/i;
+// 技名の [[ ]] の中の指定（nolink・card=番号）を書き換える。mode: "unlink" | "relink" | "pin" | "unpin"
+function setChipOpt(occ, term, mode, all, cardId){
   let k = -1, count = 0;
   const text = routeText.replace(/\[\[([^\]]+)\]\]/g, (m0, inner) => {
     k++;
     const parts = inner.split("|");
     if (!(all ? normKey(parts[0]) === normKey(term) : k === occ)) return m0;
-    const opts = parts.slice(1).filter(o => !NOLINK.test(o.trim()));
-    if (unlink) opts.push("nolink");
+    let opts = parts.slice(1).filter(o => !NOLINK.test(o.trim()) && !PIN.test(o.trim()));
+    if (mode === "unlink") opts.push("nolink");
+    if (mode === "pin") opts.push("card=" + cardId);
     count++;
     return `[[${[parts[0], ...opts].join("|")}]]`;
   });
   if (!count) return;
   setRoute(text);
-  log(`「${term}」の結び付けを${unlink ? "外しました" : "戻しました"}（${count}か所）`);
+  const what = { unlink: "結び付けを外しました", relink: "結び付けを戻しました", pin: "カードを固定しました", unpin: "固定をやめて自動に戻しました" }[mode];
+  log(`「${term}」の${what}（${count}か所）`);
 }
-function chipMenu(occ, term, off, idx, n, anchor){
+const setChipLink = (occ, term, unlink, all) => setChipOpt(occ, term, unlink ? "unlink" : "relink", all);
+function chipMenu(occ, term, off, idx, n, anchor, cands, pinIdx){
+  cands = cands || idx; pinIdx = pinIdx == null ? -1 : pinIdx;
   const menu = $("routeMenu"); menu.textContent = "";
-  const head = document.createElement("div"); head.className = "mut"; head.style.padding = "2px 4px"; head.textContent = `「${term}」`; menu.appendChild(head);
+  const addHead = t => { const h = document.createElement("div"); h.className = "mut"; h.style.padding = "4px 4px 0"; h.textContent = t; menu.appendChild(h); };
   const add = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = () => { menu.style.display = "none"; fn(); }; menu.appendChild(b); };
+  const cardLabel = i => { const p = presets[i], first = (p.text || "").split("\n").map(s => s.trim()).filter(Boolean)[0] || ""; return `${i + 1}. ${p.title}${first ? "｜" + first : ""}`; };
+  addHead(`「${term}」`);
   if (!off){
-    idx.forEach(i => add(`表示：${i + 1}. ${presets[i].title}`, () => showPreset(i, n)));
+    idx.forEach(i => add(`表示：${cardLabel(i)}`, () => showPreset(i, n)));
+    if (cands.length > 1 || pinIdx >= 0){
+      addHead(pinIdx >= 0 ? `固定中：${pinIdx + 1}. ${presets[pinIdx].title}` : "どのカードに固定するか（この1か所）");
+      cands.filter(i => i !== pinIdx).forEach(i => add(`固定：${cardLabel(i)}`, () => { if (ensureCardIds()) save(); setChipOpt(occ, term, "pin", false, presets[i].id); }));
+      if (pinIdx >= 0){
+        add("固定をやめる（自動で選ぶ）", () => setChipOpt(occ, term, "unpin", false));
+        add(`「${term}」をすべてこのカードに固定`, () => setChipOpt(occ, term, "pin", true, presets[pinIdx].id));
+      }
+    }
+    addHead("結び付け");
     add("この1か所の結び付けを外す", () => setChipLink(occ, term, true, false));
     add(`「${term}」をすべて外す`, () => setChipLink(occ, term, true, true));
   } else {
@@ -1402,6 +1430,7 @@ async function checkUpdate(){
 checkUpdate(); setInterval(checkUpdate, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
 
+if (ensureCardIds()) save();
 render();
 initFile();
 initImgDir();
