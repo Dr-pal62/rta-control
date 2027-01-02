@@ -95,8 +95,10 @@ const root = document.documentElement.style;
 root.setProperty("--accent", CONFIG.accent);
 root.setProperty("--fs", CONFIG.fontSize + "px");
 root.setProperty("--lh", CONFIG.lineHeight);
-root.setProperty("--imgw", CONFIG.imageSize + "%");
-root.setProperty("--imgs", CONFIG.imageSize / 100);
+// 画像の大きさ：カードに【画像サイズ:○○%】があればそのカードだけその大きさ
+let cardImg = null;
+function setImgVars(){ const v = cardImg || CONFIG.imageSize; root.setProperty("--imgw", v + "%"); root.setProperty("--imgs", v / 100); }
+setImgVars();
 root.setProperty("--panel-bg", `rgba(10,14,22,${CONFIG.panelOpacity})`);
 if (CONFIG.layout === "text-top") $("panel").classList.add("text-top");
 if (CONFIG.debug) document.body.classList.add("debug");
@@ -219,6 +221,8 @@ const KEEP_BEGIN = /^\s*[\[［【]まとめ[\]］】]\s*$/;               // こ
 const KEEP_END = /^\s*[\[［【][\/／]まとめ[\]］】]\s*$/;           // ここまでは別のページに分けない
 let curNoAuto = false;
 const FONT_CMD = /^\s*[\[［【]文字(?:サイズ)?[:：]\s*([0-9０-９.．]+)\s*(%|％|px)?\s*[\]］】]\s*$/i;   // 【文字:80%】【文字:30】そのページだけ文字の大きさを変える
+const IMG_SIZE = /[\[［【]画像サイズ[:：]\s*([0-9０-９.．]+)\s*(?:%|％)?\s*[\]］】]/gi;          // このカードだけ画像の大きさを変える
+const IMG_SIZE_LINE = /^[ \t\u3000]*[\[［【]画像サイズ[:：][^\]］】\n]*[\]］】][ \t\u3000]*\r?\n/gim;
 const FONT_ANY = /[\[［【]文字(?:サイズ)?[:：]\s*([0-9０-９.．]+)\s*(%|％|px)?\s*[\]］】]/gi;
 const toHalf = t => t.replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 function toUnits(text, video){
@@ -443,7 +447,7 @@ function applySettings(text){
   let d; try{ d = JSON.parse(text); }catch(e){ return; }
   if (!d) return;
   if (d.fontMax){ CONFIG.maxFontSize = +d.fontMax; CONFIG.autoGrow = true; }
-  if (d.imageSize){ CONFIG.imageSize = +d.imageSize; root.setProperty("--imgw", CONFIG.imageSize + "%"); root.setProperty("--imgs", CONFIG.imageSize / 100); }
+  if (d.imageSize){ CONFIG.imageSize = +d.imageSize; setImgVars(); }
   if (d.pageSec !== undefined && d.pageSec !== null) CONFIG.pageSeconds = +d.pageSec;
   if ($("panel").classList.contains("show")) layoutText(true);
 }
@@ -460,7 +464,7 @@ function adoptConfig(cfg){
   Object.assign(CONFIG, cfg);
   root.setProperty("--accent", CONFIG.accent); root.setProperty("--fs", CONFIG.fontSize + "px");
   root.setProperty("--panel-bg", `rgba(10,14,22,${CONFIG.panelOpacity})`); root.setProperty("--lh", CONFIG.lineHeight);
-  root.setProperty("--imgw", CONFIG.imageSize + "%"); root.setProperty("--imgs", CONFIG.imageSize / 100);
+  setImgVars();
   $("panel").classList.toggle("text-top", CONFIG.layout === "text-top");
   if ($("panel").classList.contains("show")) layoutText(true);
   return true;
@@ -490,7 +494,12 @@ function apply(s){
     if (tok !== swapToken) return;
     if (!s.show){ clearTimeout(pageTimer); renderMedia(null); return; }
     $("title").textContent = s.title || "";
-    const text = s.text || "", mk = hasMark(text);
+    let text = s.text || "";
+    cardImg = null;
+    text = text.replace(IMG_SIZE_LINE, "").replace(IMG_SIZE, (m0, num) => { const n = parseFloat(toHalf(num)); if (n > 0) cardImg = Math.min(n, 100); return ""; });
+    const m1 = (s.text || "").match(new RegExp(IMG_SIZE.source, "i")); if (m1){ const n = parseFloat(toHalf(m1[1])); if (n > 0) cardImg = Math.min(n, 100); }
+    setImgVars();
+    const mk = hasMark(text);
     renderMedia(mk ? null : (s.video || null));
     curUnits = toUnits(text, mk ? (s.video || null) : null);
     probeMedia(curUnits);

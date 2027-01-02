@@ -192,8 +192,8 @@
     <div id="edWarn"></div>
     <label>タイトル</label><input id="fTitle" placeholder="例：〇〇のショートカット">
     <label>別名（ルート原稿の技名と結び付けたいとき・カンマ区切り）</label><input id="fAlias" placeholder="例：シームホバー, 時の神殿のSeam Hover">
-    <div class="row" style="justify-content:space-between;margin:10px 0 4px"><label style="margin:0">解説テキスト</label><span><button id="insMarkBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置に [画像] を入れる</button> <button id="insBreakBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置で改ページ</button> <button id="brBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置で改行</button> <button id="nowrapBtn" type="button" style="padding:3px 10px;font-size:12px">選んだ言葉を折り返さない</button> <button id="keepBtn" type="button" style="padding:3px 10px;font-size:12px">選んだ行をページで分けない</button> <button id="pageFontBtn" type="button" style="padding:3px 10px;font-size:12px">このページの文字サイズ</button> <button id="noAutoBtn" type="button" style="padding:3px 10px;font-size:12px">このカードは改ページしない</button></span></div>
-    <details class="mut" style="margin:-2px 0 6px;font-size:12px"><summary style="cursor:pointer">使えるコマンドの説明</summary>[画像] と書いた位置に、下の欄の画像・動画が入ります（書かなければ上に表示）。[画像:images/ファイル名] で別の画像も入れられます。【改行】と書いた位置で改行し（【改行】だけの行は1行分の空行）、【文字:80%】や【文字:30】の行を入れるとそのページだけ文字の大きさが変わり、【改ページ】の行でページを区切れます（長い説明は自動でもページに分かれます）。行の中で【まとめ】…【/まとめ】と囲んだ言葉は途中で折り返さず、【まとめ】と【/まとめ】をそれぞれ1行で置いたあいだの行は別のページに分かれず、【改ページなし】があるカードは自動でページに分けません。テキスト欄に画像をドロップ／貼り付けすると、その位置に入ります。</details><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
+    <div class="row" style="justify-content:space-between;margin:10px 0 4px"><label style="margin:0">解説テキスト</label><span><button id="insMarkBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置に [画像] を入れる</button> <button id="insBreakBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置で改ページ</button> <button id="brBtn" type="button" style="padding:3px 10px;font-size:12px">カーソル位置で改行</button> <button id="nowrapBtn" type="button" style="padding:3px 10px;font-size:12px">選んだ言葉を折り返さない</button> <button id="keepBtn" type="button" style="padding:3px 10px;font-size:12px">選んだ行をページで分けない</button> <button id="pageFontBtn" type="button" style="padding:3px 10px;font-size:12px">このページの文字サイズ</button> <button id="noAutoBtn" type="button" style="padding:3px 10px;font-size:12px">このカードは改ページしない</button> <button id="cardImgBtn" type="button" style="padding:3px 10px;font-size:12px">このカードの画像サイズ</button></span></div>
+    <details class="mut" style="margin:-2px 0 6px;font-size:12px"><summary style="cursor:pointer">使えるコマンドの説明</summary>[画像] と書いた位置に、下の欄の画像・動画が入ります（書かなければ上に表示）。[画像:images/ファイル名] で別の画像も入れられます。【改行】と書いた位置で改行し（【改行】だけの行は1行分の空行）、【文字:80%】や【文字:30】の行を入れるとそのページだけ文字の大きさが変わり、【改ページ】の行でページを区切れます（長い説明は自動でもページに分かれます）。行の中で【まとめ】…【/まとめ】と囲んだ言葉は途中で折り返さず、【まとめ】と【/まとめ】をそれぞれ1行で置いたあいだの行は別のページに分かれず、【改ページなし】があるカードは自動でページに分けません。【画像サイズ:60%】と書くと、そのカードの画像だけ大きさが変わります。テキスト欄に画像をドロップ／貼り付けすると、その位置に入ります。</details><textarea id="fText" placeholder="改行はそのまま反映されます。長い場合はオーバーレイ側で文字が自動で小さくなります。"></textarea>
     <label>🗣 話す用の原稿（操作画面だけに表示・OBSには出ません。空欄でもかまいません）</label>
     <textarea id="fTalk" style="min-height:90px" placeholder="配信で口に出して説明するときのメモ。このカードを表示すると、画面上部の「話す用の原稿」に出ます。"></textarea>
     <label>参考動画・画像（YouTubeのURL／動画・画像ファイルのURL／overlay.html と同じフォルダからの相対パス。空欄なら表示なし）</label>
@@ -223,7 +223,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
-const APP_VERSION = "2027-01-02-18";   // 更新のたびに変える（新しい版のお知らせに使う）
+const APP_VERSION = "2027-01-02-19";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -964,6 +964,22 @@ $("pageFontBtn").onclick = () => {
   if (!m){ log("「80%」や「30px」のように入力してください", true); return; }
   insertAtCaret(`【文字:${m[1]}${(m[2] || "%").toLowerCase() === "px" ? "" : "%"}】`);
   pvOnForm();
+};
+$("cardImgBtn").onclick = () => {
+  const t = $("fText"), RE = /[\[［【]画像サイズ[:：][^\]］】\n]*[\]］】][ \t\u3000]*\n?/g;
+  const cur = (t.value.match(/[\[［【]画像サイズ[:：]\s*([0-9０-９.．]+)/) || [])[1];
+  const v = prompt("このカードだけの画像の大きさ（パネル幅に対する%。例：60）\n空欄にすると、全体の設定（上の「画像 − ＋」）に戻ります", cur ? cur.normalize("NFKC") : "60");
+  if (v == null) return;
+  const s = v.normalize("NFKC").trim().replace(/%$/, "");
+  let text = t.value.replace(RE, "");
+  if (s){
+    const n = parseFloat(s);
+    if (!(n > 0 && n <= 100)){ log("1〜100 の数字で入力してください", true); return; }
+    text = `【画像サイズ:${n}%】\n` + text;
+  }
+  t.value = text; noteActivity(); pvOnForm();
+  if (typeof autoSizeText === "function") autoSizeText();
+  log(s ? `このカードの画像を ${parseFloat(s)}% にしました（保存すると反映されます）` : "このカードの画像サイズを全体の設定に戻しました（保存すると反映されます）");
 };
 $("brBtn").onclick = () => {
   // 【改行】をカーソル位置にそのまま入れる（前後に改行は足さない）
