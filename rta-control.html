@@ -69,6 +69,8 @@
   .chip.off{outline:2px dashed #7d8796;outline-offset:1px;cursor:pointer}
   .chip.hit{outline:2px solid var(--acc);outline-offset:1px;cursor:pointer;font-weight:700;text-decoration:underline;text-underline-offset:3px}
   #routeMenu{position:fixed;z-index:30;display:none;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;width:340px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.55)}
+  #markBar{position:fixed;z-index:31;display:none;gap:6px;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.55);align-items:center;font-size:13px}
+  #markBar button{padding:6px 10px;font-size:13px;color:#000;font-weight:700;border:0;border-radius:5px}
   #routeMenu button{display:block;width:100%;text-align:left;margin:3px 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   button.sm{padding:2px 12px;font-size:15px;font-weight:700;min-width:36px}
   .val{min-width:58px;text-align:center;font-weight:700}
@@ -155,7 +157,7 @@
       </div>
       <div id="routeView"></div>
       <div id="routeEditor" style="display:none">
-        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。同じ名前のカードが複数あるときは、長押しのメニューでどのカードに固定するかも選べます。結び付いていない技名（枠なし）は、押すとカードを選んで結び付けられます。</p>
+        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。同じ名前のカードが複数あるときは、長押しのメニューでどのカードに固定するかも選べます。結び付いていない技名（枠なし）は、押すとカードを選んで結び付けられます。マーカーを引き忘れたところは、原稿の文字をなぞって選ぶと出る「黄色・水色・灰色」のボタンで引けます。</p>
         <textarea id="routeText" style="min-height:340px"></textarea>
         <div class="row" style="margin-top:8px"><button class="primary" id="routeSaveBtn" type="button">保存</button><button id="routeCancelBtn" type="button">キャンセル</button></div>
       </div>
@@ -163,6 +165,7 @@
     </details>
   </div>
   <div id="routeMenu"></div>
+  <div id="markBar"><span class="mut">マーカー：</span><button type="button" data-c="" style="background:#ffff00">黄色</button><button type="button" data-c="cyan" style="background:#00ffff">水色</button><button type="button" data-c="lightGray" style="background:#c0c0c0">灰色</button></div>
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
@@ -214,7 +217,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
-const APP_VERSION = "2027-01-02-16";   // 更新のたびに変える（新しい版のお知らせに使う）
+const APP_VERSION = "2027-01-02-17";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -1117,6 +1120,7 @@ function renderRoute(force){
     const btn = document.createElement("button"); btn.type = "button"; btn.className = "rn"; btn.textContent = it.n;
     const body = document.createElement("div"); body.className = "body";
     let firstHit = null, last = 0, m; const re = /\[\[([^\]]+)\]\]/g;
+    body.dataset.n = it.n;
     while ((m = re.exec(it.src))){
       body.append(it.src.slice(last, m.index));
       occ++;
@@ -1169,6 +1173,8 @@ function setChipOpt(occ, term, mode, all, cardId){
     k++;
     const parts = inner.split("|");
     if (!(all ? normKey(parts[0]) === normKey(term) : k === occ)) return m0;
+    if (mode === "remove"){ count++; return parts[0]; }
+    if (mode === "color"){ count++; return `[[${[parts[0], ...parts.slice(1).filter(o => !HL_COLORS[o.trim()]), ...(cardId ? [cardId] : [])].join("|")}]]`; }
     let opts = parts.slice(1).filter(o => !NOLINK.test(o.trim()) && !PIN.test(o.trim()));
     if (mode === "unlink") opts.push("nolink");
     if (mode === "pin") opts.push("card=" + cardId);
@@ -1177,7 +1183,7 @@ function setChipOpt(occ, term, mode, all, cardId){
   });
   if (!count) return;
   setRoute(text);
-  const what = { unlink: "結び付けを外しました", relink: "結び付けを戻しました", pin: "カードを固定しました", unpin: "固定をやめて自動に戻しました" }[mode];
+  const what = { unlink: "結び付けを外しました", relink: "結び付けを戻しました", pin: "カードを固定しました", unpin: "固定をやめて自動に戻しました", remove: "マーカーを消しました", color: "マーカーの色を変えました" }[mode];
   log(`「${term}」の${what}（${count}か所）`);
 }
 const setChipLink = (occ, term, unlink, all) => setChipOpt(occ, term, unlink ? "unlink" : "relink", all);
@@ -1206,11 +1212,95 @@ function chipMenu(occ, term, off, idx, n, anchor, cands, pinIdx){
     add("この1か所の結び付けを戻す", () => setChipLink(occ, term, false, false));
     add(`「${term}」をすべて戻す`, () => setChipLink(occ, term, false, true));
   }
+  addMarkerItems(menu, occ, term);
   const r = anchor.getBoundingClientRect();
   menu.style.display = "block";
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + "px";
 }
+// メニューの「マーカー」欄（色を変える・消す）
+function addMarkerItems(menu, occ, term){
+  const h = document.createElement("div"); h.className = "mut"; h.style.padding = "4px 4px 0"; h.textContent = "マーカー"; menu.appendChild(h);
+  const row = document.createElement("div"); row.style.cssText = "display:flex;gap:4px;flex-wrap:wrap";
+  [["黄色", "", "#ffff00"], ["水色", "cyan", "#00ffff"], ["灰色", "lightGray", "#c0c0c0"]].forEach(([l, v, bg]) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = l;
+    b.style.cssText = `width:auto;flex:1;background:${bg};color:#000;font-weight:700;text-align:center`;
+    b.onclick = () => { menu.style.display = "none"; setChipOpt(occ, term, "color", false, v); };
+    row.appendChild(b);
+  });
+  menu.appendChild(row);
+  const del = document.createElement("button"); del.type = "button"; del.textContent = "この1か所のマーカーを消す";
+  del.onclick = () => { menu.style.display = "none"; setChipOpt(occ, term, "remove", false); };
+  menu.appendChild(del);
+}
+// 原稿の文字を選んでマーカーを引く
+let markTarget = null;
+function stepRanges(text){
+  // 各手順（・で始まる行と続きの行）の原稿内の範囲 [開始, 終了]
+  const out = {}; let n = 0, pos = 0, cur = null;
+  for (const raw of text.split("\n")){
+    const line = raw.replace(/\r$/, "").trim(), start = pos; pos += raw.length + 1;
+    if (!line) continue;
+    if (/^(■|【)/.test(line)){ cur = null; continue; }
+    if (/^・/.test(line)){ n++; cur = out[n] = [start, pos - 1]; }
+    else if (cur) cur[1] = pos - 1;
+  }
+  return out;
+}
+function countIn(s, sub){ let k = 0, i = 0; while ((i = s.indexOf(sub, i)) >= 0){ k++; i += sub.length; } return k; }
+function selectionTarget(){
+  const sel = getSelection(); if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0), node = r.startContainer;
+  if (node !== r.endContainer || node.nodeType !== 3) return null;
+  const body = node.parentNode; if (!body || !body.classList || !body.classList.contains("body") || !$("routeView").contains(body)) return null;
+  let a = r.startOffset, b = r.endOffset; const t = node.data;
+  while (a < b && /\s/.test(t[a])) a++; while (b > a && /\s/.test(t[b - 1])) b--;
+  const S = t.slice(a, b); if (!S || /[\n\[\]|]/.test(S)) return null;
+  let k = 0;
+  for (const ch of body.childNodes){ if (ch === node) break; if (ch.nodeType === 3) k += countIn(ch.data, S); }
+  k += countIn(t.slice(0, a), S);
+  return { n: +body.dataset.n, S, k, rect: r.getBoundingClientRect() };
+}
+function applyMark(tg, color){
+  const rg = stepRanges(routeText)[tg.n]; if (!rg) return false;
+  const seg = routeText.slice(rg[0], rg[1]);
+  let k = 0, done = false;
+  const out = seg.replace(/(\[\[[^\]]*\]\])|([^\[]+|\[)/g, (m0, chip, plain) => {
+    if (chip || done) return m0;
+    let res = "", i = 0, j;
+    while ((j = plain.indexOf(tg.S, i)) >= 0){
+      if (k === tg.k && !done){ res += plain.slice(i, j) + `[[${tg.S}${color ? "|" + color : ""}]]`; i = j + tg.S.length; done = true; break; }
+      k++; res += plain.slice(i, j + tg.S.length); i = j + tg.S.length;
+    }
+    return res + plain.slice(i);
+  });
+  if (!done) return false;
+  setRoute(routeText.slice(0, rg[0]) + out + routeText.slice(rg[1]));
+  log(`「${tg.S}」にマーカーを引きました`);
+  return true;
+}
+function hideMarkBar(){ $("markBar").style.display = "none"; markTarget = null; }
+let markTimer = 0;
+document.addEventListener("selectionchange", () => {
+  clearTimeout(markTimer);
+  markTimer = setTimeout(() => {
+    const tg = selectionTarget();
+    if (!tg){ if (!$("markBar").matches(":hover")) hideMarkBar(); return; }
+    markTarget = tg;
+    const bar = $("markBar"); bar.style.display = "flex";
+    const w = bar.offsetWidth, hgt = bar.offsetHeight;
+    bar.style.left = Math.max(8, Math.min(tg.rect.left, innerWidth - w - 8)) + "px";
+    let top = tg.rect.bottom + 44; if (top + hgt > innerHeight - 8) top = Math.max(8, tg.rect.top - hgt - 44);
+    bar.style.top = Math.max(8, Math.min(top, innerHeight - hgt - 8)) + "px";
+  }, 250);
+});
+$("markBar").addEventListener("pointerdown", e => e.preventDefault());
+$("markBar").querySelectorAll("button").forEach(b => b.onclick = () => {
+  const tg = markTarget; hideMarkBar();
+  if (!tg) return;
+  if (!applyMark(tg, b.dataset.c)) log("マーカーを引けませんでした（技名の枠をまたいで選んでいないか確認してください）", true);
+  getSelection().removeAllRanges();
+});
 // 場面リストのすべてのカードから、結び付けるカードを選ぶ
 function openCardPicker(occ, term, n, anchor){
   const menu = $("routeMenu"); menu.textContent = "";
@@ -1233,6 +1323,7 @@ function openCardPicker(occ, term, n, anchor){
     if (!list.children.length){ const d = document.createElement("div"); d.className = "mut"; d.style.padding = "6px"; d.textContent = "見つかりません"; list.appendChild(d); }
   };
   q.oninput = draw; draw();
+  addMarkerItems(menu, occ, term);
   const r = anchor.getBoundingClientRect();
   menu.style.display = "block";
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
