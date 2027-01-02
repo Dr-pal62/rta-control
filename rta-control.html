@@ -64,6 +64,7 @@
   .rn.nolink{color:var(--mut);background:#253040}
   .chip{border-radius:4px;padding:0 4px;margin:0 1px}
   .chip{background:var(--hl,#ffff00);color:var(--hlfg,#000)}
+  .chip.off{outline:2px dashed #7d8796;outline-offset:1px;cursor:pointer}
   .chip.hit{outline:2px solid var(--acc);outline-offset:1px;cursor:pointer;font-weight:700;text-decoration:underline;text-underline-offset:3px}
   #routeMenu{position:fixed;z-index:30;display:none;background:#18202b;border:1px solid var(--acc);border-radius:8px;padding:6px;width:340px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.55)}
   #routeMenu button{display:block;width:100%;text-align:left;margin:3px 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -148,11 +149,11 @@
       <div class="row" style="margin:8px 0">
         <button id="routeImportBtn" type="button">Wordファイルを読み込む</button>
         <button id="routeEditBtn" type="button">原稿を編集</button>
-        <span class="mut">番号か<span class="chip hit">技名</span>を押すと、そのカードを表示します</span>
+        <span class="mut">番号か<span class="chip hit">技名</span>を押すと、そのカードを表示します。技名を長押し（右クリック）すると結び付けを外せます</span>
       </div>
       <div id="routeView"></div>
       <div id="routeEditor" style="display:none">
-        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。</p>
+        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。</p>
         <textarea id="routeText" style="min-height:340px"></textarea>
         <div class="row" style="margin-top:8px"><button class="primary" id="routeSaveBtn" type="button">保存</button><button id="routeCancelBtn" type="button">キャンセル</button></div>
       </div>
@@ -211,7 +212,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
-const APP_VERSION = "2027-01-02-13";   // 更新のたびに変える（新しい版のお知らせに使う）
+const APP_VERSION = "2027-01-02-14";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -1100,10 +1101,10 @@ function renderRoute(force){
     view.innerHTML = '<div class="mut" style="padding:12px">まだ原稿がありません。「Wordファイルを読み込む」でマーカーを引いたルート原稿（.docx）を読み込むか、「原稿を編集」で貼り付けてください。</div>';
     $("routeInfo").textContent = ""; return;
   }
-  const items = parseRoute(routeText); let steps = 0, linked = 0;
+  const items = parseRoute(routeText); let steps = 0, linked = 0, occ = -1;
   const misses = new Set();
   for (const it of items){
-    if (it.type === "h"){ const d = document.createElement("div"); d.className = "rh"; d.textContent = it.text; view.appendChild(d); continue; }
+    if (it.type === "h"){ occ += (it.text.match(/\[\[[^\]]+\]\]/g) || []).length; const d = document.createElement("div"); d.className = "rh"; d.textContent = it.text; view.appendChild(d); continue; }
     steps++;
     const row = document.createElement("div"); row.className = "rs" + (it.n === routeStep ? " cur" : ""); row.dataset.n = it.n;
     const btn = document.createElement("button"); btn.type = "button"; btn.className = "rn"; btn.textContent = it.n;
@@ -1111,16 +1112,29 @@ function renderRoute(force){
     let firstHit = null, last = 0, m; const re = /\[\[([^\]]+)\]\]/g;
     while ((m = re.exec(it.src))){
       body.append(it.src.slice(last, m.index));
-      const [rawTerm, color] = m[1].split("|");
-      const term = rawTerm.trim(), idx = matchScenes(term);
+      occ++;
+      const [rawTerm, ...opts] = m[1].split("|");
+      const color = opts.map(o => o.trim()).find(o => HL_COLORS[o]);
+      const off = opts.some(o => NOLINK.test(o.trim()));
+      const term = rawTerm.trim(), found = matchScenes(term), idx = off ? [] : found;
       const sp = document.createElement("span"); sp.textContent = term;
-      const hc = HL_COLORS[(color || "yellow").trim()] || HL_COLORS.yellow;
+      const hc = HL_COLORS[color || "yellow"] || HL_COLORS.yellow;
       sp.style.setProperty("--hl", hc[0]); sp.style.setProperty("--hlfg", hc[1]);
+      const myOcc = occ, stepN = it.n;
       if (idx.length){
-        sp.className = "chip hit"; sp.title = idx.map(i => `${i + 1}. ${presets[i].title}`).join(" / ");
-        sp.onclick = e => pickScene(idx, it.n, e.currentTarget);
+        sp.className = "chip hit"; sp.title = idx.map(i => `${i + 1}. ${presets[i].title}`).join(" / ") + "（長押し・右クリックで結び付けを外せます）";
+        sp.onclick = e => { if (sp._lp){ sp._lp = false; return; } pickScene(idx, stepN, e.currentTarget); };
         if (!firstHit) firstHit = idx;
+      } else if (off && found.length){
+        sp.className = "chip off"; sp.title = "結び付けを外しています（押すと戻せます）";
+        sp.onclick = e => { if (sp._lp){ sp._lp = false; return; } chipMenu(myOcc, term, true, [], stepN, e.currentTarget); };
       } else { sp.className = "chip miss"; misses.add(term); }
+      if (found.length){
+        sp.addEventListener("contextmenu", e => { e.preventDefault(); chipMenu(myOcc, term, off, idx, stepN, sp); });
+        let lpTimer = 0;
+        sp.addEventListener("touchstart", () => { lpTimer = setTimeout(() => { sp._lp = true; chipMenu(myOcc, term, off, idx, stepN, sp); }, 550); }, { passive: true });
+        ["touchend", "touchmove", "touchcancel"].forEach(ev => sp.addEventListener(ev, () => clearTimeout(lpTimer), { passive: true }));
+      }
       body.appendChild(sp); last = m.index + m[0].length;
     }
     body.append(it.src.slice(last));
@@ -1130,6 +1144,40 @@ function renderRoute(force){
   }
   view.scrollTop = keepScroll;
   $("routeInfo").textContent = `（手順 ${steps} 件・カード付き ${linked} 件）`;
+}
+// ルート原稿の技名とカードの結び付けを外す／戻す（[[技名|nolink]] と書き込む）
+const NOLINK = /^(nolink|リンクなし)$/i;
+function setChipLink(occ, term, unlink, all){
+  let k = -1, count = 0;
+  const text = routeText.replace(/\[\[([^\]]+)\]\]/g, (m0, inner) => {
+    k++;
+    const parts = inner.split("|");
+    if (!(all ? normKey(parts[0]) === normKey(term) : k === occ)) return m0;
+    const opts = parts.slice(1).filter(o => !NOLINK.test(o.trim()));
+    if (unlink) opts.push("nolink");
+    count++;
+    return `[[${[parts[0], ...opts].join("|")}]]`;
+  });
+  if (!count) return;
+  setRoute(text);
+  log(`「${term}」の結び付けを${unlink ? "外しました" : "戻しました"}（${count}か所）`);
+}
+function chipMenu(occ, term, off, idx, n, anchor){
+  const menu = $("routeMenu"); menu.textContent = "";
+  const head = document.createElement("div"); head.className = "mut"; head.style.padding = "2px 4px"; head.textContent = `「${term}」`; menu.appendChild(head);
+  const add = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = () => { menu.style.display = "none"; fn(); }; menu.appendChild(b); };
+  if (!off){
+    idx.forEach(i => add(`表示：${i + 1}. ${presets[i].title}`, () => showPreset(i, n)));
+    add("この1か所の結び付けを外す", () => setChipLink(occ, term, true, false));
+    add(`「${term}」をすべて外す`, () => setChipLink(occ, term, true, true));
+  } else {
+    add("この1か所の結び付けを戻す", () => setChipLink(occ, term, false, false));
+    add(`「${term}」をすべて戻す`, () => setChipLink(occ, term, false, true));
+  }
+  const r = anchor.getBoundingClientRect();
+  menu.style.display = "block";
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + "px";
 }
 function pickScene(idx, n, anchor){
   const menu = $("routeMenu");
@@ -1150,7 +1198,7 @@ function pickScene(idx, n, anchor){
 }
 document.addEventListener("click", e => {
   const m = $("routeMenu");
-  if (m.style.display === "block" && !m.contains(e.target) && !e.target.closest(".chip.hit,.rn")) m.style.display = "none";
+  if (m.style.display === "block" && !m.contains(e.target) && !e.target.closest(".chip.hit,.chip.off,.rn")) m.style.display = "none";
 });
 function setStep(n){
   routeStep = n; LS.set("routeStep", n);
