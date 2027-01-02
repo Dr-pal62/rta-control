@@ -214,12 +214,16 @@ const NO_AUTO = /^\s*[\[［【]改ページなし[\]］】]\s*$/;            // 
 const KEEP_BEGIN = /^\s*[\[［【]まとめ[\]］】]\s*$/;               // ここから
 const KEEP_END = /^\s*[\[［【][\/／]まとめ[\]］】]\s*$/;           // ここまでは別のページに分けない
 let curNoAuto = false;
+const FONT_CMD = /^\s*[\[［【]文字(?:サイズ)?[:：]\s*([0-9０-９.．]+)\s*(%|％|px)?\s*[\]］】]\s*$/i;   // 【文字:80%】【文字:30】そのページだけ文字の大きさを変える
+const toHalf = t => t.replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 function toUnits(text, video){
   text = String(text)
     .replace(/^[ \t\u3000]*[\[［【]改行[\]］】][ \t\u3000]*$/gm, "\u0003")           // 【改行】だけの行は、1行分の空行
     .replace(/[\[［【]改行[\]］】][ \t\u3000]*\r?\n?/g, "\n");                     // 行の途中の【改行】はその位置で改行（すぐ後ろの改行とは二重にしない）
   const top = []; let units = top, group = null, last = 0, m; MARK.lastIndex = 0;
   curNoAuto = false;
+  let pendingFont = null;
+  const withFont = u => { if (pendingFont){ u.font = pendingFont; pendingFont = null; } return u; };
   const addText = t => {
     for (const line of t.split("\n")){
       if (NO_AUTO.test(line)){ curNoAuto = true; continue; }
@@ -227,6 +231,8 @@ function toUnits(text, video){
       if (KEEP_END.test(line)){ group = null; units = top; continue; }
       if (BREAK.test(line)){ group = null; units = top; top.push({ k: "break" }); continue; }
       if (line === "\u0003"){ units.push({ k: "blank" }); continue; }
+      const fm = line.match(FONT_CMD);
+      if (fm){ const n = parseFloat(toHalf(fm[1])); if (n > 0) pendingFont = /%|％/.test(fm[2] || "") ? { pct: n } : { px: n }; continue; }
       // 【まとめ】と【/まとめ】が別々の行にあるとき（文字と同じ行に書いた場合も）は、そのあいだをページで分けない。
       // 同じ行の中で閉じているものは、折り返さない印としてそのまま残す
       let txt = line, opens = 0, closes = 0;
@@ -236,14 +242,14 @@ function toUnits(text, video){
       if (opens && !group){ group = { k: "group", units: [] }; top.push(group); units = group.units; }
       const prev = units[units.length - 1];
       if (!txt.trim()){ if (txt !== line){ /* 印だけの行 */ } else if (prev && prev.k !== "gap" && prev.k !== "break") units.push({ k: "gap" }); }   // 空行は小さなすき間に
-      else units.push({ k: "line", s: txt });
+      else units.push(withFont({ k: "line", s: txt }));
       if (closes && group){ group = null; units = top; }
     }
   };
   while ((m = MARK.exec(text))){
     addText(text.slice(last, m.index).replace(/\n$/, ""));
     const v = m[1] ? { url: m[1].trim() } : video;
-    if (v && v.url) units.push({ k: "media", v });
+    if (v && v.url) units.push(withFont({ k: "media", v }));
     last = m.index + m[0].length;
     if (text[last] === "\n") last++;
   }
@@ -320,7 +326,7 @@ let curUnits = [], pages = [[]], pageIdx = 0, pageTimer = 0;
 function showPage(i, fade){
   clearTimeout(pageTimer);
   pageIdx = ((i % pages.length) + pages.length) % pages.length;
-  const draw = () => { renderUnits(pages[pageIdx], false); updatePager(); fitText(); $("text").style.opacity = 1; schedulePage(); };
+  const draw = () => { curPageCap = capForPage(pages[pageIdx]); renderUnits(pages[pageIdx], false); updatePager(); fitText(); $("text").style.opacity = 1; schedulePage(); };
   if (fade){ $("text").style.opacity = 0; setTimeout(draw, 250); } else draw();
 }
 function schedulePage(){
@@ -340,7 +346,16 @@ function updatePager(){
   p.append(dots, num);
 }
 // ページが複数あるときは、全ページを一番小さくなるページの文字サイズにそろえる
-let pageCap = 0;
+let pageCap = 0, curPageCap = 0;
+function pageFontOf(p){ const u = flatUnits(p).find(x => x.font); return u ? u.font : null; }
+// 表示するページの文字の上限：【文字:○○】があればそれ、なければ全ページでそろえた大きさ
+function capForPage(p){
+  const f = pageFontOf(p);
+  if (!f) return pageCap;
+  if (f.px) return Math.min(f.px, 200);
+  const base = pageCap || measureFit(p);
+  return Math.max(12, Math.min(200, Math.round(base * f.pct / 100)));
+}
 function measureFit(us){
   const el = $("text");
   const fits = fs => { el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1; };
@@ -359,7 +374,9 @@ function layoutText(keepPage){
     // ページ番号の行が出るぶん文字の場所が狭くなるので、出した状態で分け直して測る
     pageIdx = Math.min(pageIdx, pages.length - 1); updatePager();
     pages = paginate(curUnits); updatePager();
-    if (CONFIG.samePageFont) pageCap = Math.min(...pages.map(measureFit));
+    // 【文字:○○】を指定したページは、そろえる計算から外す
+    const normal = pages.filter(p => !pageFontOf(p));
+    if (CONFIG.samePageFont && normal.length) pageCap = Math.min(...normal.map(measureFit));
   }
   showPage(keepPage ? Math.min(pageIdx, pages.length - 1) : 0, false);
 }
@@ -377,7 +394,9 @@ window.addEventListener("resize", () => { if ($("panel").classList.contains("sho
 function fitText(){
   const el = $("text");
   const fits = fs => { el.style.fontSize = fs + "px"; return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1; };
-  let lo = 12, hi = Math.min(CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize, pageCap || Infinity);
+  const baseMax = CONFIG.autoGrow ? CONFIG.maxFontSize : CONFIG.fontSize;
+  const pf = pageFontOf(pages[pageIdx] || []);
+  let lo = 12, hi = pf ? (curPageCap || baseMax) : Math.min(baseMax, pageCap || Infinity);
   el.querySelectorAll(".nowrap").forEach(sp => sp.style.fontSize = "");
   if (!fits(hi)){
     while (hi - lo > 1){ const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
