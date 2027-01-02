@@ -155,7 +155,7 @@
       </div>
       <div id="routeView"></div>
       <div id="routeEditor" style="display:none">
-        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。同じ名前のカードが複数あるときは、長押しのメニューでどのカードに固定するかも選べます。</p>
+        <p class="mut">「・」で始まる行が手順（番号が付きます）、「■」や「【」で始まる行は見出しです。[[技名]] と囲んだ部分がマーカー（黄色）になり、場面リストのカード（タイトル・略称・別名）と結び付きます。色を変えるときは [[文字|水色]] [[文字|灰色]] のように書きます（Wordから読み込むと色は自動で入ります）。カードと結び付けたくない技名は [[文字|nolink]] と書くか、技名を長押し（右クリック）して外します。同じ名前のカードが複数あるときは、長押しのメニューでどのカードに固定するかも選べます。結び付いていない技名（枠なし）は、押すとカードを選んで結び付けられます。</p>
         <textarea id="routeText" style="min-height:340px"></textarea>
         <div class="row" style="margin-top:8px"><button class="primary" id="routeSaveBtn" type="button">保存</button><button id="routeCancelBtn" type="button">キャンセル</button></div>
       </div>
@@ -214,7 +214,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
 <script>
-const APP_VERSION = "2027-01-02-15";   // 更新のたびに変える（新しい版のお知らせに使う）
+const APP_VERSION = "2027-01-02-16";   // 更新のたびに変える（新しい版のお知らせに使う）
 const $ = id => document.getElementById(id);
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("rtaCtl." + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -1138,7 +1138,10 @@ function renderRoute(force){
       } else if (off && found.length){
         sp.className = "chip off"; sp.title = "結び付けを外しています（押すと戻せます）";
         sp.onclick = e => { if (sp._lp){ sp._lp = false; return; } chipMenu(myOcc, term, true, [], stepN, e.currentTarget); };
-      } else { sp.className = "chip miss"; misses.add(term); }
+      } else {
+        sp.className = "chip miss"; misses.add(term);
+        if (!off){ sp.style.cursor = "pointer"; sp.title = "押すと、結び付けるカードを選べます"; sp.onclick = () => openCardPicker(myOcc, term, stepN, sp); }
+      }
       if (found.length || pinIdx >= 0){
         const cands = [...new Set([...found, ...(pinIdx >= 0 ? [pinIdx] : [])])];
         sp.addEventListener("contextmenu", e => { e.preventDefault(); chipMenu(myOcc, term, off, idx, stepN, sp, cands, pinIdx); });
@@ -1196,6 +1199,7 @@ function chipMenu(occ, term, off, idx, n, anchor, cands, pinIdx){
       }
     }
     addHead("結び付け");
+    add("ほかのカードから選ぶ…", () => setTimeout(() => openCardPicker(occ, term, n, anchor), 0));
     add("この1か所の結び付けを外す", () => setChipLink(occ, term, true, false));
     add(`「${term}」をすべて外す`, () => setChipLink(occ, term, true, true));
   } else {
@@ -1206,6 +1210,34 @@ function chipMenu(occ, term, off, idx, n, anchor, cands, pinIdx){
   menu.style.display = "block";
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + "px";
+}
+// 場面リストのすべてのカードから、結び付けるカードを選ぶ
+function openCardPicker(occ, term, n, anchor){
+  const menu = $("routeMenu"); menu.textContent = "";
+  const head = document.createElement("div"); head.className = "mut"; head.style.padding = "2px 4px"; head.textContent = `「${term}」に結び付けるカードを選ぶ`; menu.appendChild(head);
+  const allLbl = document.createElement("label"); allLbl.style.cssText = "display:flex;gap:6px;align-items:center;margin:4px;color:var(--fg);font-size:13px";
+  const all = document.createElement("input"); all.type = "checkbox"; all.style.width = "auto";
+  allLbl.append(all, `原稿の「${term}」すべてに結び付ける`); menu.appendChild(allLbl);
+  const q = document.createElement("input"); q.placeholder = "カードを検索（タイトル・別名・本文）"; q.style.margin = "2px 0 4px"; menu.appendChild(q);
+  const list = document.createElement("div"); list.style.cssText = "max-height:300px;overflow:auto"; menu.appendChild(list);
+  const draw = () => {
+    const k = normKey(q.value); list.textContent = "";
+    presets.forEach((p, i) => {
+      const hay = normKey([p.title, ...(p.aliases || []), p.text].join(" "));
+      if (k && !hay.includes(k)) return;
+      const first = (p.text || "").split("\n").map(s => s.trim()).filter(Boolean)[0] || "";
+      const b = document.createElement("button"); b.type = "button"; b.textContent = `${i + 1}. ${p.title || "（無題）"}${first ? "｜" + first : ""}`;
+      b.onclick = () => { menu.style.display = "none"; if (ensureCardIds()) save(); setChipOpt(occ, term, "pin", all.checked, presets[i].id); };
+      list.appendChild(b);
+    });
+    if (!list.children.length){ const d = document.createElement("div"); d.className = "mut"; d.style.padding = "6px"; d.textContent = "見つかりません"; list.appendChild(d); }
+  };
+  q.oninput = draw; draw();
+  const r = anchor.getBoundingClientRect();
+  menu.style.display = "block";
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)) + "px";
+  q.focus({ preventScroll: true });
 }
 function pickScene(idx, n, anchor){
   const menu = $("routeMenu");
@@ -1226,7 +1258,7 @@ function pickScene(idx, n, anchor){
 }
 document.addEventListener("click", e => {
   const m = $("routeMenu");
-  if (m.style.display === "block" && !m.contains(e.target) && !e.target.closest(".chip.hit,.chip.off,.rn")) m.style.display = "none";
+  if (m.style.display === "block" && !m.contains(e.target) && !e.target.closest(".chip,.rn")) m.style.display = "none";
 });
 function setStep(n){
   routeStep = n; LS.set("routeStep", n);
