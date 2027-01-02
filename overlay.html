@@ -215,6 +215,7 @@ const KEEP_BEGIN = /^\s*[\[［【]まとめ[\]］】]\s*$/;               // こ
 const KEEP_END = /^\s*[\[［【][\/／]まとめ[\]］】]\s*$/;           // ここまでは別のページに分けない
 let curNoAuto = false;
 const FONT_CMD = /^\s*[\[［【]文字(?:サイズ)?[:：]\s*([0-9０-９.．]+)\s*(%|％|px)?\s*[\]］】]\s*$/i;   // 【文字:80%】【文字:30】そのページだけ文字の大きさを変える
+const FONT_ANY = /[\[［【]文字(?:サイズ)?[:：]\s*([0-9０-９.．]+)\s*(%|％|px)?\s*[\]］】]/gi;
 const toHalf = t => t.replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 function toUnits(text, video){
   text = String(text)
@@ -225,14 +226,16 @@ function toUnits(text, video){
   let pendingFont = null;
   const withFont = u => { if (pendingFont){ u.font = pendingFont; pendingFont = null; } return u; };
   const addText = t => {
-    for (const line of t.split("\n")){
+    for (let line of t.split("\n")){
+      // 【文字:○○】は行のどこに書いてもよい（その行があるページに効く）
+      let fontFound = false;
+      line = line.replace(FONT_ANY, (m0, num, unit) => { const n = parseFloat(toHalf(num)); if (n > 0){ pendingFont = /%|％/.test(unit || "") ? { pct: n } : { px: n }; } fontFound = true; return ""; });
+      if (fontFound && !line.trim()) continue;
       if (NO_AUTO.test(line)){ curNoAuto = true; continue; }
       if (KEEP_BEGIN.test(line)){ if (!group){ group = { k: "group", units: [] }; top.push(group); units = group.units; } continue; }
       if (KEEP_END.test(line)){ group = null; units = top; continue; }
       if (BREAK.test(line)){ group = null; units = top; top.push({ k: "break" }); continue; }
       if (line === "\u0003"){ units.push({ k: "blank" }); continue; }
-      const fm = line.match(FONT_CMD);
-      if (fm){ const n = parseFloat(toHalf(fm[1])); if (n > 0) pendingFont = /%|％/.test(fm[2] || "") ? { pct: n } : { px: n }; continue; }
       // 【まとめ】と【/まとめ】が別々の行にあるとき（文字と同じ行に書いた場合も）は、そのあいだをページで分けない。
       // 同じ行の中で閉じているものは、折り返さない印としてそのまま残す
       let txt = line, opens = 0, closes = 0;
